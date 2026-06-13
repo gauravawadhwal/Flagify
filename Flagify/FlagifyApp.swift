@@ -4,7 +4,7 @@ import SwiftUI
 struct FlagifyApp: App {
     var body: some Scene {
         WindowGroup {
-            QuizView()
+            ContentView()
         }
     }
 }
