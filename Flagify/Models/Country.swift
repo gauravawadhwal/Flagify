@@ -97,3 +97,56 @@ extension Country {
         Country(name: "Costa Rica", flag: "🇨🇷", code: "cr", latitude: 9.75, longitude: -83.75)
     ]
 }
+
+// MARK: - Difficulty metadata (used by Hard mode)
+
+extension Country {
+    /// How recognizable the flag is (5 = household name, 1 = obscure).
+    /// Hard mode biases toward the low-fame flags. Anything unlisted defaults to 3.
+    var fame: Int { Self.fameByCode[code] ?? 3 }
+
+    /// A visual-similarity group; flags in the same family are easily confused.
+    /// Hard mode draws the wrong answers from the same family when possible.
+    var family: String? { Self.familyByCode[code] }
+
+    private static let fameByCode: [String: Int] = [
+        // very famous
+        "br": 5, "ca": 5, "cn": 5, "fr": 5, "de": 5, "in": 5, "it": 5, "jp": 5,
+        "ru": 5, "za": 5, "es": 5, "ch": 5, "gb": 5, "us": 5,
+        // well known
+        "au": 4, "gr": 4, "ie": 4, "il": 4, "mx": 4, "nl": 4, "nz": 4, "pl": 4,
+        "sa": 4, "kr": 4, "se": 4, "tr": 4, "ua": 4, "jm": 4,
+        // lesser known
+        "cz": 2, "hu": 2, "is": 2, "id": 2, "iq": 2, "my": 2, "ma": 2, "ng": 2,
+        "pe": 2, "ph": 2, "ro": 2, "th": 2, "bd": 2, "et": 2, "gh": 2, "lb": 2,
+        "lk": 2, "ve": 2, "tn": 2, "uy": 2,
+        // obscure
+        "kz": 1, "jo": 1, "kw": 1, "mn": 1, "qa": 1, "rs": 1, "sk": 1, "bg": 1,
+        "kh": 1, "ec": 1, "bo": 1, "pa": 1, "cr": 1
+    ]
+
+    private static let familyByCode: [String: String] = [
+        // Nordic crosses
+        "dk": "nordic", "fi": "nordic", "is": "nordic", "no": "nordic", "se": "nordic",
+        // Gran Colombia (yellow–blue–red horizontal)
+        "co": "granColombia", "ec": "granColombia", "ve": "granColombia",
+        // Pan-Slavic (white–blue–red)
+        "ru": "panSlav", "rs": "panSlav", "sk": "panSlav", "hr": "panSlav",
+        // Vertical tricolors
+        "fr": "vTricolor", "it": "vTricolor", "ie": "vTricolor", "be": "vTricolor", "ro": "vTricolor",
+        // Pan-Arab (red / white / black / green)
+        "eg": "arab", "iq": "arab", "jo": "arab", "kw": "arab", "ae": "arab",
+        // Red field, white crescent + star
+        "tr": "crescentRed", "tn": "crescentRed",
+        // Red field with a central symbol
+        "cn": "redSymbol", "vn": "redSymbol", "ma": "redSymbol",
+        // Red & white bands
+        "id": "redWhiteBand", "pl": "redWhiteBand", "sg": "redWhiteBand",
+        // Sky-blue & white with a sun
+        "ar": "skyBlue", "uy": "skyBlue",
+        // Pan-African (red–yellow–green)
+        "et": "panAfrican", "gh": "panAfrican", "bo": "panAfrican",
+        // Commonwealth blue ensigns (Union Jack canton + stars)
+        "au": "ukEnsign", "nz": "ukEnsign"
+    ]
+}

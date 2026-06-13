@@ -15,8 +15,9 @@ struct QuizView: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 28) {
+            VStack(spacing: 24) {
                 header
+                modePicker
                 flagCard
                 optionsList
                 Spacer(minLength: 0)
@@ -51,6 +52,26 @@ struct QuizView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    // MARK: - Mode
+
+    private var modePicker: some View {
+        VStack(spacing: 6) {
+            Picker("Mode", selection: Binding(
+                get: { game.mode },
+                set: { newMode in withAnimation(.snappy) { game.mode = newMode } }
+            )) {
+                ForEach(GameMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Text(game.mode.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
