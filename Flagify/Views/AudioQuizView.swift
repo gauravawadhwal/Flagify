@@ -1,47 +1,37 @@
 import SwiftUI
 
 /// Hands-free quiz: look at the flag, say the country out loud.
+/// Rendered inside `ContentView`, which supplies the background and controls.
 struct AudioQuizView: View {
-    @State private var model = AudioQuizModel()
+    let model: AudioQuizModel
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(.systemTeal).opacity(0.22), Color(.systemBackground)],
-                startPoint: .top,
-                endPoint: .center
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 24) {
-                header
-                if model.isRunning {
-                    flagCard
-                    statusArea
-                    Spacer(minLength: 0)
-                    controls
-                } else {
-                    Spacer()
-                    startCard
-                    Spacer()
-                }
+        VStack(spacing: 22) {
+            header
+            if model.isRunning {
+                flagCard
+                statusArea
+                Spacer(minLength: 0)
+                controls
+            } else {
+                Spacer()
+                startCard
+                Spacer()
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .animation(.snappy, value: model.phase)
         }
+        .animation(.snappy, value: model.phase)
     }
 
     // MARK: - Header
 
     private var header: some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Speak")
-                    .font(.largeTitle.bold())
-                Text(model.isRunning ? "Question \(model.questionNumber)" : "Say the country out loud")
-                    .font(.subheadline)
+                Text(model.isRunning ? "Question \(model.questionNumber)" : "Voice round")
+                    .font(.title3.bold())
+                Text("Say the country out loud")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -62,7 +52,7 @@ struct AudioQuizView: View {
     private var startCard: some View {
         VStack(spacing: 20) {
             Image(systemName: "mic.circle.fill")
-                .font(.system(size: 88))
+                .font(.system(size: 84))
                 .foregroundStyle(.teal)
             Text("Quickfire voice round")
                 .font(.title2.bold())
@@ -71,13 +61,10 @@ struct AudioQuizView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            if model.permissionDenied {
-                permissionNotice
-            }
+            if model.permissionDenied { permissionNotice }
             if model.unavailable {
                 Text("Speech recognition isn't available on this device.")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                    .font(.footnote).foregroundStyle(.red)
             }
 
             Button {
@@ -99,8 +86,7 @@ struct AudioQuizView: View {
     private var permissionNotice: some View {
         VStack(spacing: 6) {
             Text("Microphone or speech access is off.")
-                .font(.footnote)
-                .foregroundStyle(.red)
+                .font(.footnote).foregroundStyle(.red)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }
@@ -116,7 +102,7 @@ struct AudioQuizView: View {
             .scaledToFit()
             .padding(20)
             .frame(maxWidth: .infinity)
-            .frame(height: 200)
+            .frame(height: 190)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -161,10 +147,10 @@ struct AudioQuizView: View {
                 Text("It was \(model.answer.flag) \(model.answer.name)")
                     .font(.title3.bold())
                     .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
                 if !model.heard.isEmpty {
                     Text("Heard: “\(model.heard)”")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         case .idle:
@@ -180,8 +166,7 @@ struct AudioQuizView: View {
                 model.stop()
             } label: {
                 Label("Stop", systemImage: "stop.fill")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
             .buttonStyle(.bordered)
 
@@ -189,8 +174,7 @@ struct AudioQuizView: View {
                 model.skip()
             } label: {
                 Label("Skip", systemImage: "forward.fill")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
             .buttonStyle(.bordered)
             .disabled(model.phase != .listening)
@@ -200,5 +184,6 @@ struct AudioQuizView: View {
 }
 
 #Preview {
-    AudioQuizView()
+    AudioQuizView(model: AudioQuizModel())
+        .padding()
 }

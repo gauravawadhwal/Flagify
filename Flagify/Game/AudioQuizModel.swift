@@ -3,11 +3,13 @@ import Observation
 
 /// Drives the hands-free audio quiz: shows a flag, listens, phonetically matches
 /// the spoken guess against the answer, flashes the result, and advances.
+/// Country pool and weighting follow the global `Difficulty`.
 @MainActor
 @Observable
 final class AudioQuizModel {
     enum Phase { case idle, listening, correct, wrong }
 
+    private(set) var difficulty: Difficulty
     private(set) var answer: Country = Country.all.randomElement()!
     private(set) var score = 0
     private(set) var questionNumber = 0
@@ -25,15 +27,27 @@ final class AudioQuizModel {
     /// How long to wait after speech stops changing before counting a non-match wrong.
     private let silenceTimeout: UInt64 = 1_500_000_000   // 1.5s
 
-    /// Country names (plus a few common aliases) fed to the recognizer as hints.
+    /// Country names (plus common aliases) fed to the recognizer as hints.
     private let contextualStrings: [String] =
         Country.all.map(\.name) +
-        ["USA", "America", "UK", "Britain", "England", "UAE", "Emirates", "Korea", "Holland", "Czech"]
+        ["USA", "America", "UK", "Britain", "England", "UAE", "Emirates",
+         "Korea", "Holland", "Czech", "Burma", "Swaziland", "Ivory Coast"]
 
-    init(recognizer: FlagSpeechRecognizer? = nil) {
+    init(difficulty: Difficulty = .normal, recognizer: FlagSpeechRecognizer? = nil) {
+        self.difficulty = difficulty
         self.recognizer = recognizer ?? SFSpeechFlagRecognizer()
         self.recognizer.onResult = { [weak self] text, isFinal in
             self?.handle(text, isFinal: isFinal)
+        }
+    }
+
+    func setDifficulty(_ newValue: Difficulty) {
+        guard newValue != difficulty else { return }
+        difficulty = newValue
+        if isRunning {
+            score = 0
+            questionNumber = 0
+            nextQuestion()
         }
     }
 
@@ -71,11 +85,7 @@ final class AudioQuizModel {
     private func nextQuestion() {
         silenceTask?.cancel(); silenceTask = nil
 
-        let previous = answer
-        var pick = Country.all.randomElement()!
-        while pick == previous && Country.all.count > 1 { pick = Country.all.randomElement()! }
-
-        answer = pick
+        answer = pickAnswer(excluding: answer)
         questionNumber += 1
         heard = ""
         phase = .listening
@@ -88,13 +98,26 @@ final class AudioQuizModel {
         }
     }
 
+    private func pickAnswer(excluding previous: Country) -> Country {
+        let pool = Country.pool(for: difficulty)
+        let candidates = pool.count > 1 ? pool.filter { $0 != previous } : pool
+        guard difficulty == .hard else { return candidates.randomElement()! }
+
+        let weights = candidates.map { Country.weight(for: $0, difficulty: .hard) }
+        let total = weights.reduce(0, +)
+        var r = Double.random(in: 0..<total)
+        for (index, weight) in weights.enumerated() {
+            r -= weight
+            if r < 0 { return candidates[index] }
+        }
+        return candidates.last!
+    }
+
     private func handle(_ text: String, isFinal: Bool) {
         guard phase == .listening else { return }
         heard = text
 
-        let matched = GuessMatcher.matches(text, country: answer)
-
-        if matched {
+        if GuessMatcher.matches(text, country: answer) {
             markCorrect()
             return
         }
@@ -102,7 +125,7 @@ final class AudioQuizModel {
             markWrong()
             return
         }
-        // Fallback: recognizer often never reports `isFinal` for on-device live audio,
+        // Recognizer often never reports `isFinal` for on-device live audio,
         // so deny a non-matching guess once the heard text stops changing.
         if !isBlank(text) {
             scheduleSilenceTimeout()

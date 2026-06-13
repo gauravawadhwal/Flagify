@@ -1,30 +1,20 @@
 import SwiftUI
 
-/// The main game screen: a flag, four multiple-choice answers, and a running score.
+/// The tap quiz: a flag, four multiple-choice answers, and a running score.
+/// Rendered inside `ContentView`, which supplies the background and the
+/// mode/difficulty controls.
 struct QuizView: View {
-    @State private var game = QuizGame()
+    let game: QuizGame
     /// When set, presents a map sheet for the tapped country.
     @State private var mapCountry: Country?
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(.systemIndigo).opacity(0.25), Color(.systemBackground)],
-                startPoint: .top,
-                endPoint: .center
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 24) {
-                header
-                modePicker
-                flagCard
-                optionsList
-                Spacer(minLength: 0)
-                footer
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+        VStack(spacing: 22) {
+            header
+            flagCard
+            optionsList
+            Spacer(minLength: 0)
+            footer
         }
         .sheet(item: $mapCountry) { country in
             CountryMapView(country: country)
@@ -34,12 +24,12 @@ struct QuizView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Flagify")
-                    .font(.largeTitle.bold())
                 Text("Question \(game.questionNumber)")
-                    .font(.subheadline)
+                    .font(.title3.bold())
+                Text("Which country is this?")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -48,30 +38,8 @@ struct QuizView: View {
                     .font(.title.bold())
                     .foregroundStyle(.indigo)
                     .contentTransition(.numericText())
-                Text("Score")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Score").font(.caption).foregroundStyle(.secondary)
             }
-        }
-    }
-
-    // MARK: - Mode
-
-    private var modePicker: some View {
-        VStack(spacing: 6) {
-            Picker("Mode", selection: Binding(
-                get: { game.mode },
-                set: { newMode in withAnimation(.snappy) { game.mode = newMode } }
-            )) {
-                ForEach(GameMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Text(game.mode.caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -83,7 +51,7 @@ struct QuizView: View {
             .scaledToFit()
             .padding(20)
             .frame(maxWidth: .infinity)
-            .frame(height: 200)
+            .frame(height: 190)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -105,7 +73,6 @@ struct QuizView: View {
                     showMapHint: game.hasAnswered
                 ) {
                     if game.hasAnswered {
-                        // After answering, tapping any name opens its location on the map.
                         mapCountry = country
                     } else {
                         withAnimation(.snappy) { game.select(country) }
@@ -130,6 +97,7 @@ struct QuizView: View {
                 Text(game.pickedCorrectly ? "Correct! 🎉" : "It was \(game.answer.flag) \(game.answer.name)")
                     .font(.headline)
                     .foregroundStyle(game.pickedCorrectly ? .green : .primary)
+                    .multilineTextAlignment(.center)
                 Text("Tap a country name to see it on the map")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -144,10 +112,6 @@ struct QuizView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.indigo)
-            } else {
-                Text("Which country is this?")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.bottom, 8)
@@ -182,7 +146,7 @@ private struct OptionButton: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.vertical, 16)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
@@ -229,5 +193,6 @@ private struct OptionButton: View {
 }
 
 #Preview {
-    QuizView()
+    QuizView(game: QuizGame())
+        .padding()
 }
