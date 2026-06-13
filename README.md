@@ -4,8 +4,9 @@ A simple, crisp iOS app for learning the flags of the world. You're shown a flag
 four country names — pick the right one. After answering, tap any country name to see
 where it is on a map.
 
-Built with **SwiftUI** and **MapKit**. Flags are Unicode emoji, so the app is fully
-offline with no image assets to manage.
+Built with **SwiftUI** and **MapKit**. The large quiz flag uses official flag images
+from Wikimedia Commons (bundled in the app, so it works fully offline); the answer
+buttons show flag emoji once you've guessed.
 
 ## Project layout
 
@@ -70,4 +71,13 @@ refresh. A paid Apple Developer account ($99/yr) removes this limit.
 ## Adding more countries
 
 Add entries to the `Country.all` array in `Flagify/Models/Country.swift`. Each needs a
-name, flag emoji, and approximate latitude/longitude.
+name, flag emoji, ISO alpha-2 `code`, and approximate latitude/longitude. Then drop the
+matching flag image into the asset catalog — the quickest way is:
+
+```bash
+cd Flagify/Flagify/Assets.xcassets/Flags
+code=xx   # the new ISO alpha-2 code
+mkdir -p "$code.imageset"
+curl -fsSL "https://flagcdn.com/w1280/$code.png" -o "$code.imageset/$code.png"
+printf '{\n  "images":[{"filename":"%s.png","idiom":"universal"}],\n  "info":{"author":"xcode","version":1}\n}\n' "$code" > "$code.imageset/Contents.json"
+```

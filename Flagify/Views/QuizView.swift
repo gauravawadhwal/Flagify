@@ -57,8 +57,10 @@ struct QuizView: View {
     // MARK: - Flag
 
     private var flagCard: some View {
-        Text(game.answer.flag)
-            .font(.system(size: 130))
+        Image(game.answer.code)
+            .resizable()
+            .scaledToFit()
+            .padding(20)
             .frame(maxWidth: .infinity)
             .frame(height: 200)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -143,7 +145,12 @@ private struct OptionButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 10) {
+                if showMapHint {
+                    Text(country.flag)
+                        .font(.title3)
+                        .transition(.scale.combined(with: .opacity))
+                }
                 Text(country.name)
                     .font(.body.weight(.medium))
                 Spacer()
