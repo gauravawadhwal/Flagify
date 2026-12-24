@@ -7,6 +7,8 @@ struct QuizView: View {
     let game: QuizGame
     /// When set, presents a map sheet for the tapped country.
     @State private var mapCountry: Country?
+    /// When set, shows that flag full screen.
+    @State private var openFlag: FlagDetail?
 
     var body: some View {
         VStack(spacing: 22) {
@@ -18,6 +20,9 @@ struct QuizView: View {
         }
         .sheet(item: $mapCountry) { country in
             CountryMapView(country: country)
+        }
+        .fullScreenCover(item: $openFlag) { detail in
+            FlagDetailView(detail: detail)
         }
     }
 
@@ -45,21 +50,45 @@ struct QuizView: View {
 
     // MARK: - Flag
 
+    /// Tap or pinch the flag to open it full screen, before or after answering.
     private var flagCard: some View {
-        Image(game.answer.code)
-            .resizable()
-            .scaledToFit()
-            .padding(20)
-            .frame(maxWidth: .infinity)
-            .frame(height: 190)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(.white.opacity(0.4), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
-            .id(game.answer)
-            .transition(.scale.combined(with: .opacity))
+        let detail = FlagDetail(country: game.answer, revealsName: game.hasAnswered)
+        return Button {
+            openFlag = detail
+        } label: {
+            // Decorative, or VoiceOver could read the image's name: the country code.
+            Image(decorative: game.answer.code)
+                .resizable()
+                .scaledToFit()
+                .padding(20)
+                .frame(maxWidth: .infinity)
+                .frame(height: 190)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "plus.magnifyingglass")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(7)
+                        .background(.regularMaterial, in: Circle())
+                        .padding(9)
+                }
+                .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            MagnifyGesture().onChanged { pinch in
+                if pinch.magnification > 1, openFlag == nil { openFlag = detail }
+            }
+        )
+        .accessibilityLabel(detail.accessibilityLabel)
+        .accessibilityHint("Opens the flag full screen")
+        .id(game.answer)
+        .transition(.scale.combined(with: .opacity))
     }
 
     // MARK: - Options
@@ -70,14 +99,16 @@ struct QuizView: View {
                 OptionButton(
                     country: country,
                     state: state(for: country),
-                    showMapHint: game.hasAnswered
-                ) {
-                    if game.hasAnswered {
-                        mapCountry = country
-                    } else {
-                        withAnimation(.snappy) { game.select(country) }
+                    hasAnswered: game.hasAnswered,
+                    openFlag: { openFlag = FlagDetail(country: country, revealsName: true) },
+                    action: {
+                        if game.hasAnswered {
+                            mapCountry = country
+                        } else {
+                            withAnimation(.snappy) { game.select(country) }
+                        }
                     }
-                }
+                )
             }
         }
     }
@@ -98,7 +129,7 @@ struct QuizView: View {
                     .font(.headline)
                     .foregroundStyle(game.pickedCorrectly ? .green : .primary)
                     .multilineTextAlignment(.center)
-                Text("Tap a country name to see it on the map")
+                Text("Tap a flag to open it, or a name to see the map")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -119,44 +150,71 @@ struct QuizView: View {
     }
 }
 
-/// A single multiple-choice answer button that recolors based on the quiz state.
+/// A single multiple-choice answer that recolors based on the quiz state. Once answered,
+/// it splits in two: the flag opens full screen, and the rest of the row opens the map.
 private struct OptionButton: View {
     enum State { case idle, correct, wrong, dimmed }
 
     let country: Country
     let state: State
-    let showMapHint: Bool
+    let hasAnswered: Bool
+    let openFlag: () -> Void
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                if showMapHint {
-                    Text(country.flag)
-                        .font(.title3)
-                        .transition(.scale.combined(with: .opacity))
-                }
-                Text(country.name)
-                    .font(.body.weight(.medium))
-                Spacer()
-                if showMapHint {
-                    Image(systemName: state == .correct ? "checkmark.circle.fill"
-                        : state == .wrong ? "xmark.circle.fill" : "map")
-                        .foregroundStyle(iconColor)
-                }
+        HStack(spacing: 0) {
+            if hasAnswered {
+                flagButton
+                    .transition(.scale.combined(with: .opacity))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 15)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1.5)
-            )
-            .foregroundStyle(textColor)
-            .opacity(state == .dimmed ? 0.5 : 1)
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Text(country.name)
+                        .font(.body.weight(.medium))
+                        .multilineTextAlignment(.leading)
+                    Spacer()
+                    if hasAnswered {
+                        Image(systemName: state == .correct ? "checkmark.circle.fill"
+                            : state == .wrong ? "xmark.circle.fill" : "map")
+                            .foregroundStyle(iconColor)
+                    }
+                }
+                .padding(.leading, hasAnswered ? 10 : 18)
+                .padding(.trailing, 18)
+                .padding(.vertical, 15)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1.5)
+        )
+        .foregroundStyle(textColor)
+        .opacity(state == .dimmed ? 0.5 : 1)
+    }
+
+    private var flagButton: some View {
+        Button(action: openFlag) {
+            HStack(spacing: 4) {
+                Text(country.flag)
+                    .font(.title3)
+                Image(systemName: "plus.magnifyingglass")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.leading, 10)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Flag of \(country.name)")
+        .accessibilityHint("Opens the flag full screen")
     }
 
     private var background: Color {
