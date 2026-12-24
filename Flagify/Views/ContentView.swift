@@ -41,19 +41,13 @@ struct ContentView: View {
                 }
 
                 ZStack {
-                    QuizView(game: quiz)
-                        .opacity(screen == .practice ? 1 : 0)
-                        .allowsHitTesting(screen == .practice)
-                    AudioQuizView(model: audio)
-                        .opacity(screen == .speak ? 1 : 0)
-                        .allowsHitTesting(screen == .speak)
-                    MapQuizView(model: mapQuiz, isActive: screen == .map, isTyping: $isTypingOnMap)
-                        .opacity(screen == .map ? 1 : 0)
-                        .allowsHitTesting(screen == .map)
+                    page(.practice) { QuizView(game: quiz) }
+                    page(.speak) { AudioQuizView(model: audio) }
+                    page(.map) {
+                        MapQuizView(model: mapQuiz, isActive: screen == .map, isTyping: $isTypingOnMap)
+                    }
                 }
-                // The hidden quizzes need more height than the keyboard leaves, so on the map
-                // screen don't let them push the layout off both ends.
-                .frame(maxWidth: .infinity, minHeight: screen == .map ? 0 : nil, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.top, 10)
@@ -67,6 +61,15 @@ struct ContentView: View {
             // Don't keep the mic hot once you leave the voice screen.
             if newValue != .speak { audio.stop() }
         }
+    }
+
+    /// One of the quizzes, kept alive but invisible while another is on screen. Hidden ones
+    /// take no height: a tall one would otherwise push the visible one off the screen.
+    private func page<Content: View>(_ page: AppScreen, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(height: screen == page ? nil : 0)
+            .opacity(screen == page ? 1 : 0)
+            .allowsHitTesting(screen == page)
     }
 
     @ViewBuilder private var controls: some View {
