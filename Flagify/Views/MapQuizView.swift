@@ -1,0 +1,346 @@
+import SwiftUI
+
+/// Map mode: choose a continent, then name each country as it lights up.
+/// Rendered inside `ContentView`, which supplies the background and the
+/// mode/difficulty controls.
+struct MapQuizView: View {
+    let model: MapQuizModel
+    /// Whether Map mode is on screen. The outlines are loaded the first time it is.
+    let isActive: Bool
+    /// True while the keyboard is up, so `ContentView` can make room for the map.
+    @Binding var isTyping: Bool
+
+    @State private var maps: [Continent: ContinentMap] = [:]
+    @State private var text = ""
+    @FocusState private var isFieldFocused: Bool
+
+    var body: some View {
+        ZStack {
+            if let map = model.map {
+                if model.isFinished {
+                    summary(map)
+                } else {
+                    question(map)
+                }
+            } else {
+                continentPicker
+            }
+        }
+        .task(id: isActive) {
+            guard isActive, maps.isEmpty else { return }
+            maps = await Task.detached(priority: .userInitiated) { ContinentMap.loadAll() }.value
+        }
+        .task(id: model.questionNumber) { focusFieldIfNeeded() }
+        .task(id: model.wasCorrect) {
+            // Right answers move on by themselves; after a miss there is a name to read first.
+            guard model.wasCorrect == true else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { advance() }
+        }
+        .onChange(of: isActive) { focusFieldIfNeeded() }
+        .onChange(of: model.difficulty) { focusFieldIfNeeded() }
+        .onChange(of: isFieldFocused) { _, focused in
+            withAnimation(.snappy) { isTyping = focused }
+        }
+    }
+
+    private func advance() {
+        text = ""
+        withAnimation(.snappy) { model.next() }
+    }
+
+    private func focusFieldIfNeeded() {
+        isFieldFocused = isActive && model.isTyped && model.target != nil
+    }
+
+    // MARK: - Choosing a continent
+
+    private var continentPicker: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pick a continent").font(.title3.bold())
+                    Text("Name each country as it lights up")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                    ForEach(Continent.allCases) { continent in
+                        Button {
+                            if let map = maps[continent] {
+                                withAnimation(.snappy) { model.start(map) }
+                            }
+                        } label: {
+                            tile(continent)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(maps.isEmpty)
+                    }
+                }
+            }
+            .padding(.bottom, 8)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func tile(_ continent: Continent) -> some View {
+        VStack(spacing: 6) {
+            Group {
+                if let map = maps[continent] {
+                    ContinentSilhouette(map: map).fill(MapColors.highlight.gradient)
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 92)
+            Text(continent.rawValue).font(.headline)
+            Text(maps[continent].map {
+                "\(Country.mapPool(from: $0.countries, difficulty: model.difficulty).count) countries"
+            } ?? " ")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Playing
+
+    private func question(_ map: ContinentMap) -> some View {
+        VStack(spacing: 12) {
+            header(map)
+            ContinentMapView(
+                map: map, pool: Set(model.pool.map(\.code)), marks: model.marks,
+                target: model.target, isAnswered: model.hasAnswered
+            )
+            // Tapping the map puts the keyboard away.
+            .simultaneousGesture(TapGesture().onEnded { isFieldFocused = false })
+            prompt
+            if model.isTyped {
+                typedAnswer
+            } else {
+                choices
+                nextButton
+                    .opacity(model.wasCorrect == false ? 1 : 0)
+                    .disabled(model.wasCorrect != false)
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func header(_ map: ContinentMap) -> some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Button {
+                    text = ""
+                    withAnimation(.snappy) { model.leave() }
+                } label: {
+                    Label(map.continent.rawValue, systemImage: "chevron.left")
+                        .font(.title3.bold())
+                }
+                .foregroundStyle(.primary)
+                .accessibilityHint("Goes back to the continents")
+                Spacer()
+                Text("\(model.filledCount) of \(model.pool.count)")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(MapColors.highlight)
+                    .contentTransition(.numericText())
+            }
+            ProgressView(value: Double(model.filledCount), total: Double(max(model.pool.count, 1)))
+                .tint(MapColors.highlight)
+        }
+    }
+
+    private var prompt: some View {
+        Group {
+            switch (model.wasCorrect, model.target) {
+            case (true?, let target?):
+                Text("\(target.flag) \(target.name). Correct!").foregroundStyle(.green)
+            case (false?, let target?):
+                Text("It's \(target.flag) \(target.name)")
+            default:
+                Text("Which country is lit up?")
+            }
+        }
+        .font(.headline)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .accessibilityIdentifier("mapPrompt")
+    }
+
+    private var choices: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+            ForEach(model.options) { country in
+                Button {
+                    withAnimation(.snappy) { model.choose(country) }
+                } label: {
+                    Text(country.name)
+                        .font(.body.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(choiceColor(country).opacity(0.18),
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(choiceColor(country), lineWidth: 1.5)
+                        )
+                        .opacity(isDimmed(country) ? 0.5 : 1)
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(!model.hasAnswered)
+            }
+        }
+    }
+
+    private func choiceColor(_ country: Country) -> Color {
+        guard model.hasAnswered else { return .clear }
+        if country == model.target { return .green }
+        return country == model.selected ? .red : .clear
+    }
+
+    private func isDimmed(_ country: Country) -> Bool {
+        model.hasAnswered && country != model.target && country != model.selected
+    }
+
+    private var nextButton: some View {
+        Button(action: advance) {
+            Text("Next")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(MapColors.highlight)
+    }
+
+    private var typedAnswer: some View {
+        HStack(spacing: 10) {
+            TextField("Country name", text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.words)
+                .submitLabel(model.hasAnswered ? .next : .done)
+                .focused($isFieldFocused)
+                .onSubmit(submitTyped)
+                .padding(.horizontal, 14)
+                .frame(height: 50)
+                .background(Color(.secondarySystemBackground),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .accessibilityIdentifier("countryField")
+
+            Button {
+                if model.wasCorrect == false {
+                    advance()
+                } else {
+                    withAnimation(.snappy) { model.giveUp() }
+                }
+            } label: {
+                Text(model.wasCorrect == false ? "Next" : "Show me")
+                    .font(.headline)
+                    .frame(height: 36)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.wasCorrect == false ? MapColors.highlight : Color(.systemGray))
+            .disabled(model.wasCorrect == true)
+        }
+    }
+
+    private func submitTyped() {
+        if model.wasCorrect == false {
+            advance()
+        } else if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+            withAnimation(.snappy) { model.submit(text) }
+        }
+        isFieldFocused = true  // Return would otherwise close the keyboard.
+    }
+
+    // MARK: - Finished
+
+    private func summary(_ map: ContinentMap) -> some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 4) {
+                Text("\(map.continent.rawValue) complete! 🎉").font(.title2.bold())
+                Text("\(model.firstTryCount) of \(model.pool.count) right first time")
+                    .foregroundStyle(.secondary)
+            }
+            ContinentMapView(map: map, pool: Set(model.pool.map(\.code)), marks: model.marks)
+
+            if !model.neededMoreTries.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Needed another try", systemImage: "circle.fill")
+                        .font(.subheadline.bold())
+                        .labelStyle(SwatchLabelStyle(color: MapColors.color(for: .later)))
+                    ScrollView {
+                        Text(model.neededMoreTries.map { "\($0.flag) \($0.name)" }.joined(separator: "   "))
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 90)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Button {
+                withAnimation(.snappy) { model.playAgain() }
+            } label: {
+                Text("Play again")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MapColors.highlight)
+
+            Button("Choose another continent") {
+                withAnimation(.snappy) { model.leave() }
+            }
+            .font(.headline)
+            .tint(MapColors.highlight)
+        }
+        .padding(.bottom, 8)
+    }
+}
+
+/// A coloured dot before the title, matching the colour on the map.
+private struct SwatchLabelStyle: LabelStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(color).imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+/// The whole continent as one shape, for the picker.
+private struct ContinentSilhouette: Shape {
+    let map: ContinentMap
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width / map.size.width, rect.height / map.size.height)
+        let transform = CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale,
+            tx: rect.midX - map.size.width * scale / 2,
+            ty: rect.midY - map.size.height * scale / 2
+        )
+        var path = Path()
+        for shape in map.shapes.values { path.addPath(shape.path, transform: transform) }
+        return path
+    }
+}
+
+#Preview {
+    MapQuizView(model: MapQuizModel(), isActive: true, isTyping: .constant(false))
+        .padding()
+}

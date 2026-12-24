@@ -99,4 +99,45 @@ final class GuessMatcherTests: XCTestCase {
         assertNoMatch("a", "fr")
         assertNoMatch("", "fr")
     }
+
+    // MARK: - Typed answers
+
+    private func assertTyped(_ text: String, _ code: String, _ expected: Bool,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(GuessMatcher.matchesTyped(text, country: country(code)), expected,
+                       "typing '\(text)' for \(code)", file: file, line: line)
+    }
+
+    func testTypingAnyFullNameMatchesOnlyThatCountry() {
+        for typed in Country.all {
+            for target in Country.all {
+                XCTAssertEqual(GuessMatcher.matchesTyped(typed.name, country: target), typed == target,
+                               "typing '\(typed.name)' for \(target.name)")
+            }
+        }
+    }
+
+    func testTypedTyposAndShortForms() {
+        assertTyped("  portugul ", "pt", true)
+        assertTyped("Phillipines", "ph", true)
+        assertTyped("cote d'ivoire", "ci", true)
+        assertTyped("Bosnia", "ba", true)
+        assertTyped("Sao Tome", "st", true)
+        assertTyped("St Lucia", "lc", true)
+        assertTyped("St. Kitts & Nevis", "kn", true)
+        assertTyped("the gambia", "gm", true)
+        assertTyped("USA", "us", true)
+    }
+
+    func testTypedLookAlikesAreRejected() {
+        // The spoken matcher lets these through because they sound alike.
+        assertTyped("Niger", "ng", false)
+        assertTyped("Austria", "au", false)
+        assertTyped("Mali", "mw", false)
+        // Too vague to say which country is meant.
+        assertTyped("Guinea", "gw", false)
+        assertTyped("Saint", "lc", false)
+        assertTyped("South", "za", false)
+        assertTyped("", "fr", false)
+    }
 }

@@ -3,18 +3,27 @@ import SwiftUI
 enum AppScreen: String, CaseIterable, Identifiable {
     case practice = "Practice"
     case speak = "Speak"
+    case map = "Map"
     var id: String { rawValue }
-    var icon: String { self == .practice ? "flag.fill" : "mic.fill" }
+    var icon: String {
+        switch self {
+        case .practice: "flag.fill"
+        case .speak: "mic.fill"
+        case .map: "globe"
+        }
+    }
 }
 
-/// Root screen. Owns the global difficulty and the Practice/Speak switch (both at
-/// the top), plus a shared background. Keeps both quiz views alive so scores
+/// Root screen. Owns the global difficulty and the Practice/Speak/Map switch (both at
+/// the top), plus a shared background. Keeps every quiz view alive so scores
 /// persist when toggling between them.
 struct ContentView: View {
     @State private var screen: AppScreen = .practice
     @State private var difficulty: Difficulty = .normal
     @State private var quiz = QuizGame()
     @State private var audio = AudioQuizModel()
+    @State private var mapQuiz = MapQuizModel()
+    @State private var isTypingOnMap = false
 
     var body: some View {
         ZStack {
@@ -26,22 +35,9 @@ struct ContentView: View {
             .animation(.snappy, value: screen)
 
             VStack(spacing: 14) {
-                Picker("Mode", selection: $screen) {
-                    ForEach(AppScreen.allCases) { s in
-                        Label(s.rawValue, systemImage: s.icon).tag(s)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                VStack(spacing: 4) {
-                    Picker("Difficulty", selection: $difficulty) {
-                        ForEach(Difficulty.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-
-                    Text(difficulty.caption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                // While typing on the map, the keyboard needs this space.
+                if !isTypingOnMap {
+                    controls
                 }
 
                 ZStack {
@@ -51,6 +47,9 @@ struct ContentView: View {
                     AudioQuizView(model: audio)
                         .opacity(screen == .speak ? 1 : 0)
                         .allowsHitTesting(screen == .speak)
+                    MapQuizView(model: mapQuiz, isActive: screen == .map, isTyping: $isTypingOnMap)
+                        .opacity(screen == .map ? 1 : 0)
+                        .allowsHitTesting(screen == .map)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -60,6 +59,7 @@ struct ContentView: View {
         .onChange(of: difficulty) { _, newValue in
             quiz.setDifficulty(newValue)
             audio.setDifficulty(newValue)
+            mapQuiz.setDifficulty(newValue)
         }
         .onChange(of: screen) { _, newValue in
             // Don't keep the mic hot once you leave the voice screen.
@@ -67,8 +67,32 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder private var controls: some View {
+        Picker("Mode", selection: $screen) {
+            ForEach(AppScreen.allCases) { s in
+                Label(s.rawValue, systemImage: s.icon).tag(s)
+            }
+        }
+        .pickerStyle(.segmented)
+
+        VStack(spacing: 4) {
+            Picker("Difficulty", selection: $difficulty) {
+                ForEach(Difficulty.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
+            Text(screen == .map ? difficulty.mapCaption : difficulty.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var tint: Color {
-        screen == .practice ? Color(.systemIndigo) : Color(.systemTeal)
+        switch screen {
+        case .practice: Color(.systemIndigo)
+        case .speak: Color(.systemTeal)
+        case .map: Color(.systemGreen)
+        }
     }
 }
 
