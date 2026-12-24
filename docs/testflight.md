@@ -40,14 +40,41 @@ Alternatively, push a new tag such as `v1.0.1` on a reviewed commit from
    [export compliance declaration](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
    if that changes.
 
+## Pull request tests
+
+A second Xcode Cloud workflow runs the unit tests on every new or updated pull
+request to `main`. Xcode Cloud merges the pull request with `main` first, then
+tests the result. GitHub shows the result as **Flagify | Tests**. Failure
+details are in **App Store Connect → Flagify → Xcode Cloud → Builds**.
+
+Create it after the first TestFlight build, in Xcode or in **App Store Connect →
+Flagify → Xcode Cloud → Manage Workflows → +**:
+
+- Name it **Tests**. The name **TestFlight** is taken by the workflow above.
+- Use the latest released Xcode and macOS and leave **Clean** off.
+- Start it only on [**Pull Request Changes**](https://developer.apple.com/documentation/xcode/configuring-start-conditions),
+  from any source branch to the target branch `main`. Keep **Auto-cancel
+  Builds** on. Remove the default **Branch Changes** condition.
+- Its only action is [**Test**](https://developer.apple.com/documentation/xcode/configuring-your-xcode-cloud-workflow-s-actions)
+  for **iOS** with the `Flagify` scheme, **Required To Pass**, **Use Scheme
+  Settings** and one iPhone simulator. Every extra simulator uses more
+  Xcode Cloud hours. Add no archive and no post-actions.
+
+Tests and TestFlight builds share the team's monthly Xcode Cloud hours. To push
+a commit without testing it, put `[ci skip]` in its message.
+
+GitHub's **iOS CI** workflow no longer runs by itself. It can still be started
+by hand on a branch from **Actions → iOS CI → Run workflow**.
+
 ## One-time GitHub setup
 
 1. Keep the owner as the sole writer and administrator. Protect `main`
-   (the default branch) with pull requests, passing `build-and-test` checks
-   and no force pushes or deletion. Restrict creation, updates and deletion
+   (the default branch) with pull requests, a passing **Flagify | Tests**
+   status and no force pushes or deletion. Don't require `build-and-test`,
+   which no longer runs on pull requests. Restrict creation, updates and deletion
    of `v*` tags to the owner with a tag ruleset. Review workflow and build
-   script changes before merging. Pull requests run separate simulator CI
-   without Apple secrets.
+   script changes before merging. Pull request tests run on Xcode Cloud
+   and use no GitHub secrets.
 2. In **Settings → Environments → testflight**, allow only the **branch**
    `main` under **Selected branches and tags**. Remove any tag rule.
    Leave required reviewers off. The dispatch job checks both the original
