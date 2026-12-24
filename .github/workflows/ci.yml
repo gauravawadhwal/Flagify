@@ -1,10 +1,9 @@
 name: iOS CI
 
+# Pull requests are tested by the "Tests" workflow on Xcode Cloud
+# (docs/testflight.md). This one only runs when started by hand on a branch.
+# GitHub needs this file on main for that to work.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
