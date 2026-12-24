@@ -10,6 +10,22 @@ enum Continent: String, CaseIterable, Identifiable {
     case southAmerica = "South America"
 
     var id: String { rawValue }
+
+    /// The continent each country is on in Map mode. Reads only the country codes, which is
+    /// much lighter than `ContinentMap.loadAll()`, and only once.
+    static let byCountryCode: [String: Continent] = {
+        let file = ContinentMap.readFile(as: [String: CountryCodes].self)
+        var continents: [String: Continent] = [:]
+        for continent in allCases {
+            file[continent.rawValue]?.countries.keys.forEach { continents[$0] = continent }
+        }
+        return continents
+    }()
+
+    private struct CountryCodes: Decodable {
+        struct Outline: Decodable {}
+        let countries: [String: Outline]
+    }
 }
 
 /// One continent's outlines, already projected onto a flat map that is
@@ -53,11 +69,7 @@ struct ContinentMap {
 extension ContinentMap {
     /// Reads every continent from the app bundle. Takes a moment, so call it off the main thread.
     static func loadAll() -> [Continent: ContinentMap] {
-        guard let url = Bundle.main.url(forResource: "MapShapes", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode([String: FileMap].self, from: data)
-        else { fatalError("MapShapes.json is missing from the app or can't be read") }
-
+        let file = readFile(as: [String: FileMap].self)
         var maps: [Continent: ContinentMap] = [:]
         for continent in Continent.allCases {
             if let entry = file[continent.rawValue] {
@@ -65,6 +77,15 @@ extension ContinentMap {
             }
         }
         return maps
+    }
+
+    /// Decodes MapShapes.json, or just the parts of it that `type` has.
+    fileprivate static func readFile<File: Decodable>(as type: File.Type) -> File {
+        guard let url = Bundle.main.url(forResource: "MapShapes", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(type, from: data)
+        else { fatalError("MapShapes.json is missing from the app or can't be read") }
+        return file
     }
 
     private init(continent: Continent, file: FileMap) {

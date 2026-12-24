@@ -15,6 +15,15 @@ final class ContinentMapTests: XCTestCase {
         XCTAssertEqual(codes.sorted(), Country.all.map(\.code).sorted())
     }
 
+    func testContinentLookupAgreesWithTheMaps() {
+        XCTAssertEqual(Continent.byCountryCode.count, Country.all.count)
+        for (continent, map) in maps {
+            for country in map.countries {
+                XCTAssertEqual(Continent.byCountryCode[country.code], continent, country.name)
+            }
+        }
+    }
+
     func testContinentSizes() {
         let counts = maps.mapValues(\.countries.count)
         XCTAssertEqual(counts, [
@@ -93,6 +102,28 @@ final class ContinentMapTests: XCTestCase {
         let far = camera.zoomed(by: 2, around: anchor, in: view)
             .panned(by: CGSize(width: -9_999, height: 9_999), in: view)
         assertEqual(far.center, CGPoint(x: 7_500, y: 2_000))
+    }
+
+    // MARK: - Glow
+
+    func testPulseSpreadsAndFadesThenRepeats() {
+        let start = TargetPulse(at: 0)
+        let middle = TargetPulse(at: TargetPulse.period / 2)
+        let end = TargetPulse(at: TargetPulse.period * 0.99)
+        XCTAssertLessThan(start.spread, middle.spread)
+        XCTAssertLessThan(middle.spread, end.spread)
+        XCTAssertGreaterThan(start.strength, middle.strength)
+        XCTAssertLessThan(end.strength, 0.02, "it should fade out before starting again")
+        XCTAssertGreaterThan(middle.lift, 0.99)
+        let later = TargetPulse(at: TargetPulse.period * 3.5)
+        XCTAssertEqual(later.spread, middle.spread, accuracy: 0.001)
+        XCTAssertEqual(later.lift, middle.lift, accuracy: 0.001)
+    }
+
+    func testReduceMotionStillHasAGlow() {
+        XCTAssertGreaterThan(TargetPulse.still.spread, 0.3)
+        XCTAssertGreaterThan(TargetPulse.still.strength, 0.5)
+        XCTAssertEqual(TargetPulse.still.lift, 0)
     }
 
     // MARK: - Close-up placement
