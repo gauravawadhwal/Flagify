@@ -17,8 +17,14 @@ final class AudioQuizModel {
     private(set) var heard = ""
     private(set) var permissionDenied = false
     private(set) var unavailable = false
+    /// Hints shown for the current flag: first the continent, then the first letter.
+    private(set) var hintsTaken = 0
 
     var isRunning: Bool { phase != .idle }
+
+    var canTakeHint: Bool { phase == .listening && hintsTaken < 2 }
+    var continentHint: Continent? { hintsTaken >= 1 ? Continent.byCountryCode[answer.code] : nil }
+    var letterHint: String? { hintsTaken >= 2 ? String(answer.name.prefix(1)) : nil }
 
     private let recognizer: FlagSpeechRecognizer
     private var advanceTask: Task<Void, Never>?
@@ -41,7 +47,10 @@ final class AudioQuizModel {
     /// Quick ends in a row before the round gives up.
     private let maxQuickEnds = 3
 
-    /// Country names (plus common aliases) fed to the recognizer as hints.
+    /// Chooses the next flag, given the difficulty and the flag before it.
+    private let nextAnswer: (Difficulty, Country) -> Country
+
+    /// Country names (plus common aliases) the recognizer should expect to hear.
     private let contextualStrings: [String] =
         Country.all.map(\.name) +
         ["USA", "America", "UK", "Britain", "England", "UAE", "Emirates",
@@ -50,10 +59,12 @@ final class AudioQuizModel {
     init(difficulty: Difficulty = .normal,
          recognizer: FlagSpeechRecognizer? = nil,
          quickEndLimit: Duration = .seconds(1),
-         restartDelay: Duration = .milliseconds(300)) {
+         restartDelay: Duration = .milliseconds(300),
+         nextAnswer: @escaping (Difficulty, Country) -> Country = AudioQuizModel.randomAnswer) {
         self.difficulty = difficulty
         self.quickEndLimit = quickEndLimit
         self.restartDelay = restartDelay
+        self.nextAnswer = nextAnswer
         self.recognizer = recognizer ?? SFSpeechFlagRecognizer()
         self.recognizer.onResult = { [weak self] text, isFinal in
             self?.handle(text, isFinal: isFinal)
@@ -86,6 +97,8 @@ final class AudioQuizModel {
         score = 0
         questionNumber = 0
         quickEnds = 0
+        // Get the continents ready, so that the first hint shows at once.
+        Task.detached(priority: .utility) { _ = Continent.byCountryCode }
         nextQuestion()
     }
 
@@ -103,13 +116,28 @@ final class AudioQuizModel {
         markWrong()
     }
 
+    /// Shows the next hint for the current flag, and keeps listening.
+    func takeHint() {
+        guard canTakeHint else { return }
+        hintsTaken += 1
+
+        // Drop whatever was half said ("umm…") instead of judging it moments after the
+        // hint shows. Listening afresh keeps it out of the next transcript too.
+        if !isBlank(heard) {
+            cancelListeningTasks()
+            heard = ""
+            listen()
+        }
+    }
+
     // MARK: - Flow
 
     private func nextQuestion() {
         cancelListeningTasks()
 
-        answer = pickAnswer(excluding: answer)
+        answer = nextAnswer(difficulty, answer)
         questionNumber += 1
+        hintsTaken = 0
         heard = ""
         phase = .listening
         listen()
@@ -159,7 +187,7 @@ final class AudioQuizModel {
         restartTask?.cancel(); restartTask = nil
     }
 
-    private func pickAnswer(excluding previous: Country) -> Country {
+    nonisolated static func randomAnswer(for difficulty: Difficulty, excluding previous: Country) -> Country {
         let pool = Country.pool(for: difficulty)
         let candidates = pool.count > 1 ? pool.filter { $0 != previous } : pool
         guard difficulty == .hard else { return candidates.randomElement()! }
@@ -174,8 +202,9 @@ final class AudioQuizModel {
         return candidates.last!
     }
 
-    private func handle(_ text: String, isFinal: Bool) {
+    private func handle(_ transcript: String, isFinal: Bool) {
         guard phase == .listening else { return }
+        let text = isReadingHint(transcript) ? "" : transcript
         heard = text
         if !isBlank(text) { quickEnds = 0 }
 
@@ -225,6 +254,15 @@ final class AudioQuizModel {
             guard let self, !Task.isCancelled else { return }
             if self.phase == .correct || self.phase == .wrong { self.nextQuestion() }
         }
+    }
+
+    /// Whether all that was said is a hint, read out loud. That's thinking, not guessing, and
+    /// "Africa" would otherwise count for South Africa.
+    private func isReadingHint(_ text: String) -> Bool {
+        let hints = [continentHint?.rawValue, letterHint].compactMap { $0 }
+        let readings = hints + [hints.joined(separator: " ")]
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return readings.contains { $0.caseInsensitiveCompare(said) == .orderedSame }
     }
 
     private func isBlank(_ text: String) -> Bool {

@@ -6,6 +6,7 @@ A crisp little iOS app for learning the flags of the world. Three ways to play:
   answering, tap any country name to see where it is on a map.
 - **Speak** — a hands-free quickfire round. A flag appears, you *say* the country out
   loud, and on-device speech recognition checks your answer and jumps to the next one.
+  Stuck? **Hint** shows the continent, then the first letter.
 - **Map** — pick a continent and name each country as it lights up, until the whole map
   is filled in.
 
