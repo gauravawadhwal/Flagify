@@ -43,7 +43,10 @@ final class ContinentMapTests: XCTestCase {
         // Specks are only a few units across, so rounding can push their dot outside.
         for map in maps.values {
             for (code, shape) in map.shapes where !shape.isSpeck {
-                XCTAssertTrue(shape.path.contains(shape.dot, eoFill: true), "\(code)'s dot is outside it")
+                // Half a unit off the grid that every outline point is on: CGPath can get the
+                // answer wrong when the point is exactly level with a corner.
+                let point = CGPoint(x: shape.dot.x + 0.5, y: shape.dot.y + 0.5)
+                XCTAssertTrue(shape.path.contains(point, eoFill: true), "\(code)'s dot is outside it")
             }
         }
     }
