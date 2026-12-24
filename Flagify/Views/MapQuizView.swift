@@ -117,7 +117,7 @@ struct MapQuizView: View {
             header(map)
             ContinentMapView(
                 map: map, pool: Set(model.pool.map(\.code)), marks: model.marks,
-                target: model.target, isAnswered: model.hasAnswered
+                target: model.target, isAnswered: model.hasAnswered, isActive: isActive
             )
             // Tapping the map puts the keyboard away.
             .simultaneousGesture(TapGesture().onEnded { isFieldFocused = false })

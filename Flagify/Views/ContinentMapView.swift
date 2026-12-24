@@ -63,6 +63,35 @@ struct MapCamera: Equatable {
     }
 }
 
+/// One moment of the glow around the country being asked. Kept apart from the view so
+/// the timing can be tested.
+struct TargetPulse: Equatable {
+    /// Seconds per pulse.
+    static let period: TimeInterval = 1.6
+    /// For Reduce Motion: a steady glow that is wide enough to stand out by itself.
+    static let still = TargetPulse(spread: 0.55, strength: 0.75, lift: 0)
+
+    /// How far the glow reaches: 0 at the outline, 1 at its widest.
+    let spread: Double
+    /// How strong the glow is. It fades as it spreads.
+    let strength: Double
+    /// How much lighter the country itself gets, from 0 to 1.
+    let lift: Double
+
+    init(at time: TimeInterval) {
+        let phase = (time / Self.period).truncatingRemainder(dividingBy: 1)
+        spread = 1 - (1 - phase) * (1 - phase)  // Quick at first, then slowing down.
+        strength = 1 - phase
+        lift = 0.5 - 0.5 * cos(2 * .pi * phase)
+    }
+
+    private init(spread: Double, strength: Double, lift: Double) {
+        self.spread = spread
+        self.strength = strength
+        self.lift = lift
+    }
+}
+
 /// A continent with the current country lit up and the finished ones filled in.
 /// Drawn in the app rather than with MapKit, whose labels would give the answer away.
 struct ContinentMapView: View {
@@ -71,28 +100,51 @@ struct ContinentMapView: View {
     let pool: Set<String>
     let marks: [String: MapQuizModel.Mark]
     var target: Country?
-    /// Once answered, the target takes its mark's colour.
+    /// Once answered, the target takes its mark's colour and stops glowing.
     var isAnswered = false
+    /// False while another quiz is on screen, so the glow doesn't run unseen.
+    var isActive = true
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var camera: MapCamera
     @State private var move: Move?
     /// Resets itself when a gesture ends or is interrupted.
     @GestureState private var isGesturing = false
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
-         target: Country? = nil, isAnswered: Bool = false) {
+         target: Country? = nil, isAnswered: Bool = false, isActive: Bool = true) {
         self.map = map
         self.pool = pool
         self.marks = marks
         self.target = target
         self.isAnswered = isAnswered
+        self.isActive = isActive
         _camera = State(initialValue: MapCamera(mapSize: map.size))
     }
 
     var body: some View {
         GeometryReader { proxy in
-            Canvas { context, size in
-                draw(in: context, size: size, camera: liveCamera(in: size))
+            let transform = liveCamera(in: proxy.size).transform(in: proxy.size)
+            // Three layers, so the glow can move without redrawing the continent.
+            ZStack {
+                Canvas { context, _ in drawContinent(in: context, transform: transform) }
+                if let target, let shape = map.shapes[target.code] {
+                    let outline = TargetOutline(shape, transform: transform)
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in
+                        Canvas { context, _ in
+                            let pulse = isPulsing
+                                ? TargetPulse(at: timeline.date.timeIntervalSinceReferenceDate) : .still
+                            draw(outline, color: color(for: target.code), pulse: isAnswered ? nil : pulse, in: context)
+                        }
+                    }
+                    if let closeUp = shape.closeUp {
+                        Canvas { context, size in
+                            draw(closeUp, dot: shape.dot.applying(transform), highlight: color(for: target.code),
+                                 in: context, size: size, dots: map.shapes.filter { pool.contains($0.key) }
+                                    .map { $0.value.dot.applying(transform) })
+                        }
+                    }
+                }
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
@@ -160,50 +212,81 @@ struct ContinentMapView: View {
 
     // MARK: - Drawing
 
-    private func draw(in context: GraphicsContext, size: CGSize, camera: MapCamera) {
-        let transform = camera.transform(in: size)
+    /// Whether the target is glowing with movement.
+    private var isPulsing: Bool { isActive && !isAnswered && !reduceMotion }
 
-        context.fill(map.land.applying(transform), with: .color(MapColors.otherLand))
-        context.stroke(map.land.applying(transform), with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
+    /// Everything but the target.
+    private func drawContinent(in context: GraphicsContext, transform: CGAffineTransform) {
+        let land = map.land.applying(transform)
+        context.fill(land, with: .color(MapColors.otherLand))
+        context.stroke(land, with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
 
         for (code, shape) in map.shapes where code != target?.code {
             let color = color(for: code)
             // A grey border would swallow the colour of small islands.
             let outline = marks[code] == nil ? MapColors.border : shape.halo == nil ? .black.opacity(0.25) : color
-            fill(shape, with: color, in: context, transform: transform, outline: outline, lineWidth: 0.5)
-        }
-
-        guard let target, let shape = map.shapes[target.code] else { return }
-        let highlight = color(for: target.code)
-        if let halo = shape.halo {
-            let area = halo.applying(transform)
-            // One see-through layer, so the fill and its outline don't darken each other.
-            var faded = context
-            faded.opacity = 0.35
-            faded.drawLayer { layer in
-                layer.fill(area, with: .color(highlight))
-                layer.stroke(area, with: .color(highlight),
-                             style: StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round))
-            }
-        }
-        fill(shape, with: highlight, in: context, transform: transform, outline: highlight, lineWidth: 1.5)
-
-        if let closeUp = shape.closeUp {
-            draw(closeUp, dot: shape.dot.applying(transform), highlight: highlight, in: context, size: size,
-                 dots: map.shapes.filter { pool.contains($0.key) }.map { $0.value.dot.applying(transform) })
+            fill(shape.path.applying(transform), dot: Self.dot(for: shape, transform: transform),
+                 with: color, outline: outline, lineWidth: 0.5, in: context)
         }
     }
 
-    private func fill(_ shape: ContinentMap.Shape, with color: Color, in context: GraphicsContext,
-                      transform: CGAffineTransform, outline: Color, lineWidth: CGFloat) {
-        let path = shape.path.applying(transform)
-        context.fill(path, with: .color(color), style: FillStyle(eoFill: true))
-        context.stroke(path, with: .color(outline), lineWidth: lineWidth)
-        if shape.isSpeck {
-            let dot = shape.dot.applying(transform)
-            let circle = Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6))
-            context.fill(circle, with: .color(color))
-            context.stroke(circle, with: .color(outline), lineWidth: lineWidth)
+    /// A dot to draw on top of a country that is too small to see.
+    private static func dot(for shape: ContinentMap.Shape, transform: CGAffineTransform) -> Path? {
+        guard shape.isSpeck else { return nil }
+        let center = shape.dot.applying(transform)
+        return Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
+    }
+
+    private func fill(_ country: Path, dot: Path?, with color: Color, outline: Color, lineWidth: CGFloat,
+                      in context: GraphicsContext) {
+        context.fill(country, with: .color(color), style: FillStyle(eoFill: true))
+        context.stroke(country, with: .color(outline), lineWidth: lineWidth)
+        if let dot {
+            context.fill(dot, with: .color(color))
+            context.stroke(dot, with: .color(outline), lineWidth: lineWidth)
+        }
+    }
+
+    /// The target's outlines on screen, worked out once rather than for every frame.
+    private struct TargetOutline {
+        let country: Path
+        let dot: Path?
+        /// The area around a small or scattered country.
+        let halo: Path?
+        /// What the glow surrounds: the halo if there is one, otherwise the country.
+        var edge: Path { halo ?? country }
+
+        init(_ shape: ContinentMap.Shape, transform: CGAffineTransform) {
+            country = shape.path.applying(transform)
+            dot = ContinentMapView.dot(for: shape, transform: transform)
+            halo = shape.halo.map {
+                let area = $0.applying(transform)
+                return area.union(area.strokedPath(StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round)))
+            }
+        }
+    }
+
+    /// The target, above the other countries. It keeps a white edge once answered, to
+    /// tell it from neighbours of the same colour, but only glows until then.
+    private func draw(_ outline: TargetOutline, color: Color, pulse: TargetPulse?, in context: GraphicsContext) {
+        if let pulse {
+            // Wide faint strokes under narrow ones make a soft edge without a blur.
+            let reach = 8 + 26 * pulse.spread
+            for share in [1, 0.7, 0.4] {
+                context.stroke(outline.edge, with: .color(color.opacity(0.4 * pulse.strength)),
+                               style: StrokeStyle(lineWidth: reach * share, lineJoin: .round))
+            }
+        }
+        context.stroke(outline.edge, with: .color(.white), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+        if let halo = outline.halo {
+            context.fill(halo, with: .color(color.opacity(0.35)))
+        }
+        // A wider outline keeps the smallest islands visible.
+        fill(outline.country, dot: outline.dot, with: color, outline: color,
+             lineWidth: outline.halo == nil ? 0.5 : 1.5, in: context)
+        if let pulse {
+            context.fill(outline.country, with: .color(.white.opacity(0.35 * pulse.lift)),
+                         style: FillStyle(eoFill: true))
         }
     }
 
