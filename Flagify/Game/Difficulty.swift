@@ -1,6 +1,6 @@
 import Foundation
 
-/// Global difficulty shared by both the tap quiz and the voice quiz.
+/// Global difficulty shared by the tap quiz, the voice quiz and the map quiz.
 enum Difficulty: String, CaseIterable, Identifiable {
     case easy = "Easy"
     case normal = "Normal"
@@ -13,6 +13,15 @@ enum Difficulty: String, CaseIterable, Identifiable {
         case .easy: "Well-known countries"
         case .normal: "Every country — already tough"
         case .hard: "Weighted toward obscure flags"
+        }
+    }
+
+    /// What the difficulty means in Map mode.
+    var mapCaption: String {
+        switch self {
+        case .easy: "The easier countries to spot"
+        case .normal: "Every country on the continent"
+        case .hard: "Every country, and you type the name"
         }
     }
 }

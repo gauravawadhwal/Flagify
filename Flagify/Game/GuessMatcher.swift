@@ -30,6 +30,40 @@ enum GuessMatcher {
         return false
     }
 
+    /// Decides whether a typed name means the target country.
+    ///
+    /// Stricter than `matches`, which has to forgive speech recognition: there, "Niger"
+    /// also counts for Nigeria. Here the text has to fit the target better than any other
+    /// country. Small typos, aliases and clear short forms ("Bosnia", "St Lucia") are fine.
+    static func matchesTyped(_ text: String, country: Country) -> Bool {
+        let typed = normalize(text)
+            .split(separator: " ")
+            .map { $0 == "st" ? "saint" : String($0) }
+            .joined(separator: " ")
+        guard typed.count >= 2 else { return false }
+
+        // An exact name or alias. "Congo" is an alias of both Congos.
+        let exact = typedForms.filter { $0.names.contains(typed) }
+        if !exact.isEmpty { return exact.contains { $0.country == country } }
+
+        // The first words of exactly one country's name.
+        if typed.count >= 4 {
+            let starts = typedForms.filter { $0.names.contains { $0.hasPrefix(typed + " ") } }
+            if !starts.isEmpty { return starts.count == 1 && starts[0].country == country }
+        }
+
+        // A typo, as long as no other country is as close.
+        let scores = typedForms.map { form in
+            (country: form.country, score: form.names.map { similarity(typed, $0) }.max() ?? 0)
+        }
+        guard let best = scores.first(where: { $0.country == country })?.score, best >= 0.75 else { return false }
+        return !scores.contains { $0.country != country && $0.score >= best }
+    }
+
+    private static let typedForms = Country.all.map {
+        (country: $0, names: acceptedForms(for: $0).map(normalize))
+    }
+
     // MARK: - Accepted forms
 
     private static func acceptedForms(for country: Country) -> [String] {
