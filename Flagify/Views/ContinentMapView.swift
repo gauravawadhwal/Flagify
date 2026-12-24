@@ -75,7 +75,9 @@ struct ContinentMapView: View {
     var isAnswered = false
 
     @State private var camera: MapCamera
-    @State private var gestureStart: MapCamera?
+    @State private var move: Move?
+    /// Resets itself when a gesture ends or is interrupted.
+    @GestureState private var isGesturing = false
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
          target: Country? = nil, isAnswered: Bool = false) {
@@ -90,10 +92,15 @@ struct ContinentMapView: View {
     var body: some View {
         GeometryReader { proxy in
             Canvas { context, size in
-                draw(in: context, size: size)
+                draw(in: context, size: size, camera: liveCamera(in: size))
             }
             .contentShape(Rectangle())
-            .gesture(zoomAndPan(in: proxy.size))
+            .gesture(zoomAndPan)
+            .onChange(of: isGesturing) {
+                guard !isGesturing else { return }
+                camera = liveCamera(in: proxy.size)
+                move = nil
+            }
             .onTapGesture(count: 2) { location in
                 withAnimation(.snappy) {
                     camera = camera.zoom > 1
@@ -108,7 +115,10 @@ struct ContinentMapView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
         )
-        .onChange(of: target) { camera = MapCamera(mapSize: map.size) }
+        .onChange(of: target) {
+            camera = MapCamera(mapSize: map.size)
+            move = nil
+        }
         .accessibilityElement()
         .accessibilityLabel(target == nil
             ? "Map of \(map.continent.rawValue)"
@@ -118,28 +128,39 @@ struct ContinentMapView: View {
 
     // MARK: - Gestures
 
-    private func zoomAndPan(in size: CGSize) -> some Gesture {
-        let pinch = MagnifyGesture()
+    /// The pinch or drag in progress.
+    private enum Move {
+        case pinch(CGFloat, around: CGPoint)
+        case drag(CGSize)
+    }
+
+    /// The camera including any gesture in progress.
+    private func liveCamera(in size: CGSize) -> MapCamera {
+        switch move {
+        case .pinch(let factor, let anchor): camera.zoomed(by: factor, around: anchor, in: size)
+        case .drag(let translation): camera.panned(by: translation, in: size)
+        case nil: camera
+        }
+    }
+
+    private var zoomAndPan: some Gesture {
+        MagnifyGesture()
+            .simultaneously(with: DragGesture())
+            .updating($isGesturing) { _, state, _ in state = true }
             .onChanged { value in
-                let start = gestureStart ?? camera
-                gestureStart = start
-                camera = start.zoomed(by: value.magnification, around: value.startLocation, in: size)
+                if let pinch = value.first {
+                    move = .pinch(pinch.magnification, around: pinch.startLocation)
+                } else if let drag = value.second {
+                    // A finger left over from a pinch shouldn't turn it into a drag.
+                    if case .pinch = move { return }
+                    move = .drag(drag.translation)
+                }
             }
-            .onEnded { _ in gestureStart = nil }
-        let drag = DragGesture()
-            .onChanged { value in
-                guard camera.zoom > 1 else { return }
-                let start = gestureStart ?? camera
-                gestureStart = start
-                camera = start.panned(by: value.translation, in: size)
-            }
-            .onEnded { _ in gestureStart = nil }
-        return pinch.exclusively(before: drag)
     }
 
     // MARK: - Drawing
 
-    private func draw(in context: GraphicsContext, size: CGSize) {
+    private func draw(in context: GraphicsContext, size: CGSize, camera: MapCamera) {
         let transform = camera.transform(in: size)
 
         context.fill(map.land.applying(transform), with: .color(MapColors.otherLand))
@@ -148,9 +169,8 @@ struct ContinentMapView: View {
         for (code, shape) in map.shapes where code != target?.code {
             let color = color(for: code)
             // A grey border would swallow the colour of small islands.
-            let isSmallAndFilled = shape.halo != nil && marks[code] != nil
-            fill(shape, with: color, in: context, transform: transform,
-                 outline: isSmallAndFilled ? color : MapColors.border, lineWidth: isSmallAndFilled ? 1 : 0.5)
+            let outline = marks[code] == nil ? MapColors.border : shape.halo == nil ? .black.opacity(0.25) : color
+            fill(shape, with: color, in: context, transform: transform, outline: outline, lineWidth: 0.5)
         }
 
         guard let target, let shape = map.shapes[target.code] else { return }

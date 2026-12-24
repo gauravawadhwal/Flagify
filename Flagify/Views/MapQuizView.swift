@@ -284,7 +284,7 @@ struct MapQuizView: View {
                         .font(.subheadline.bold())
                         .labelStyle(SwatchLabelStyle(color: MapColors.color(for: .later)))
                     ScrollView {
-                        Text(model.neededMoreTries.map { "\($0.flag) \($0.name)" }.joined(separator: "   "))
+                        Text(model.neededMoreTries.map(unbrokenName).joined(separator: "   "))
                             .font(.subheadline)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -312,6 +312,11 @@ struct MapQuizView: View {
         }
         .padding(.bottom, 8)
     }
+}
+
+/// Flag and name joined by non-breaking spaces, so a list only wraps between countries.
+private func unbrokenName(_ country: Country) -> String {
+    "\(country.flag) \(country.name)".replacingOccurrences(of: " ", with: "\u{00A0}")
 }
 
 /// A coloured dot before the title, matching the colour on the map.

@@ -51,7 +51,9 @@ struct ContentView: View {
                         .opacity(screen == .map ? 1 : 0)
                         .allowsHitTesting(screen == .map)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The hidden quizzes need more height than the keyboard leaves, so on the map
+                // screen don't let them push the layout off both ends.
+                .frame(maxWidth: .infinity, minHeight: screen == .map ? 0 : nil, maxHeight: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.top, 10)
