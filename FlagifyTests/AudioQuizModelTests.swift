@@ -1,7 +1,7 @@
 import XCTest
 @testable import Flagify
 
-/// Tests for how the voice quiz copes when listening ends by itself.
+/// Tests for how the voice quiz copes when listening ends by itself, and for its hints.
 @MainActor
 final class AudioQuizModelTests: XCTestCase {
 
@@ -34,10 +34,13 @@ final class AudioQuizModelTests: XCTestCase {
 
     /// `quickEndLimit` decides how the model reads every end in a test:
     /// `.zero` makes them all look like silence, an hour makes them all failures.
-    private func startedModel(quickEndLimit: Duration) async -> AudioQuizModel {
+    /// `code` fixes the flag, for tests that depend on which country it is.
+    private func startedModel(quickEndLimit: Duration = .zero, code: String? = nil) async -> AudioQuizModel {
+        let country = Country.all.first { $0.code == code }
         let model = AudioQuizModel(recognizer: recognizer,
                                    quickEndLimit: quickEndLimit,
-                                   restartDelay: .milliseconds(1))
+                                   restartDelay: .milliseconds(1),
+                                   nextAnswer: { country ?? AudioQuizModel.randomAnswer(for: $0, excluding: $1) })
         await model.start()
         XCTAssertEqual(model.phase, .listening)
         XCTAssertEqual(recognizer.startCount, 1)
@@ -180,6 +183,120 @@ final class AudioQuizModelTests: XCTestCase {
 
         XCTAssertEqual(recognizer.startCount, 1)
         XCTAssertEqual(model.phase, .wrong)
+        model.stop()
+    }
+
+    // MARK: - Hints
+
+    func testHintsShowTheContinentThenTheFirstLetter() async {
+        let model = await startedModel(code: "ke")
+        XCTAssertNil(model.continentHint)
+        XCTAssertNil(model.letterHint)
+
+        model.takeHint()
+        XCTAssertEqual(model.continentHint, .africa)
+        XCTAssertNil(model.letterHint)
+        XCTAssertTrue(model.canTakeHint)
+
+        model.takeHint()
+        XCTAssertEqual(model.continentHint, .africa)
+        XCTAssertEqual(model.letterHint, "K")
+        XCTAssertFalse(model.canTakeHint)
+
+        model.takeHint()
+        XCTAssertEqual(model.hintsTaken, 2)
+        model.stop()
+    }
+
+    func testAHintKeepsListeningForTheSameFlag() async {
+        let model = await startedModel(code: "ke")
+
+        model.takeHint()
+
+        XCTAssertEqual(model.phase, .listening)
+        XCTAssertTrue(recognizer.isListening)
+        XCTAssertEqual(recognizer.startCount, 1)
+        XCTAssertEqual(model.questionNumber, 1)
+        XCTAssertEqual(model.score, 0)
+        model.stop()
+    }
+
+    func testARightAnswerAfterBothHintsScores() async {
+        let model = await startedModel(code: "ke")
+
+        model.takeHint()
+        model.takeHint()
+        recognizer.onResult?("Kenya", false)
+
+        XCTAssertEqual(model.phase, .correct)
+        XCTAssertEqual(model.score, 1)
+        XCTAssertFalse(model.canTakeHint)
+        model.stop()
+    }
+
+    func testHintsStartOverWithTheNextFlag() async {
+        let model = await startedModel(code: "ke")
+
+        model.takeHint()
+        model.takeHint()
+        model.skip()
+        await waitUntil("next flag") { model.questionNumber == 2 }
+
+        XCTAssertEqual(model.hintsTaken, 0)
+        XCTAssertNil(model.continentHint)
+        XCTAssertTrue(model.canTakeHint)
+        model.stop()
+    }
+
+    func testNoHintsOutsideARound() async {
+        let model = await startedModel(code: "ke")
+        model.stop()
+
+        model.takeHint()
+
+        XCTAssertFalse(model.canTakeHint)
+        XCTAssertEqual(model.hintsTaken, 0)
+    }
+
+    func testAHintDropsWhatWasHalfSaid() async {
+        let model = await startedModel(code: "ke")
+
+        recognizer.onResult?("umm", false)
+        model.takeHint()
+
+        XCTAssertEqual(model.heard, "")
+        XCTAssertTrue(recognizer.isListening)
+        XCTAssertEqual(recognizer.startCount, 2)
+        // Longer than the wait before a guess is judged.
+        try? await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(model.phase, .listening)
+        model.stop()
+    }
+
+    func testReadingAHintOutLoudIsNotAGuess() async {
+        // Without the hint, "Africa" is close enough to count for South Africa.
+        let model = await startedModel(code: "za")
+        model.takeHint()
+        model.takeHint()
+
+        for text in ["Africa", "africa s", "S"] {
+            recognizer.onResult?(text, true)
+            XCTAssertEqual(model.phase, .listening, text)
+        }
+
+        recognizer.onResult?("Africa South Africa", false)
+        XCTAssertEqual(model.phase, .correct)
+        model.stop()
+    }
+
+    func testAmericaStillCountsAfterTheNorthAmericaHint() async {
+        let model = await startedModel(code: "us")
+        model.takeHint()
+
+        recognizer.onResult?("North America", false)
+        XCTAssertEqual(model.phase, .listening)
+        recognizer.onResult?("America", false)
+        XCTAssertEqual(model.phase, .correct)
         model.stop()
     }
 }

@@ -15,6 +15,15 @@ final class ContinentMapTests: XCTestCase {
         XCTAssertEqual(codes.sorted(), Country.all.map(\.code).sorted())
     }
 
+    func testContinentLookupAgreesWithTheMaps() {
+        XCTAssertEqual(Continent.byCountryCode.count, Country.all.count)
+        for (continent, map) in maps {
+            for country in map.countries {
+                XCTAssertEqual(Continent.byCountryCode[country.code], continent, country.name)
+            }
+        }
+    }
+
     func testContinentSizes() {
         let counts = maps.mapValues(\.countries.count)
         XCTAssertEqual(counts, [

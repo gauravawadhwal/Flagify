@@ -21,6 +21,7 @@ struct AudioQuizView: View {
             }
         }
         .animation(.snappy, value: model.phase)
+        .animation(.snappy, value: model.hintsTaken)
     }
 
     // MARK: - Header
@@ -132,6 +133,7 @@ struct AudioQuizView: View {
                     .font(.headline)
                     .foregroundStyle(.teal)
                     .symbolEffect(.variableColor.iterative, options: .repeating)
+                hints
                 Text(model.heard.isEmpty ? "Say the country" : "“\(model.heard)”")
                     .font(.title3.weight(.medium))
                     .foregroundStyle(model.heard.isEmpty ? .secondary : .primary)
@@ -158,6 +160,29 @@ struct AudioQuizView: View {
         }
     }
 
+    @ViewBuilder
+    private var hints: some View {
+        if let continent = model.continentHint {
+            HStack(spacing: 8) {
+                hint(continent.rawValue, icon: "globe")
+                if let letter = model.letterHint {
+                    hint("Starts with \(letter)", icon: "textformat")
+                }
+            }
+            .transition(.scale.combined(with: .opacity))
+        }
+    }
+
+    private func hint(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.yellow.opacity(0.25), in: Capsule())
+    }
+
     // MARK: - Controls
 
     private var controls: some View {
@@ -165,21 +190,33 @@ struct AudioQuizView: View {
             Button(role: .cancel) {
                 model.stop()
             } label: {
-                Label("Stop", systemImage: "stop.fill")
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                controlLabel("Stop", icon: "stop.fill")
             }
-            .buttonStyle(.bordered)
+
+            Button {
+                model.takeHint()
+            } label: {
+                controlLabel("Hint", icon: "lightbulb.fill")
+            }
+            .disabled(!model.canTakeHint)
+            .accessibilityHint(model.hintsTaken == 0 ? "Shows the continent" : "Shows the first letter")
 
             Button {
                 model.skip()
             } label: {
-                Label("Skip", systemImage: "forward.fill")
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                controlLabel("Skip", icon: "forward.fill")
             }
-            .buttonStyle(.bordered)
             .disabled(model.phase != .listening)
         }
+        .buttonStyle(.bordered)
         .padding(.bottom, 8)
+    }
+
+    private func controlLabel(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
     }
 }
 
