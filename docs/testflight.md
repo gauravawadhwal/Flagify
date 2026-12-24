@@ -57,8 +57,10 @@ Flagify → Xcode Cloud → Manage Workflows → +**:
   Builds** on. Remove the default **Branch Changes** condition.
 - Its only action is [**Test**](https://developer.apple.com/documentation/xcode/configuring-your-xcode-cloud-workflow-s-actions)
   for **iOS** with the `Flagify` scheme, **Required To Pass**, **Use Scheme
-  Settings** and one iPhone simulator. Every extra simulator uses more
-  Xcode Cloud hours. Add no archive and no post-actions.
+  Settings** and one current iPhone simulator. Every extra simulator uses
+  more Xcode Cloud hours. Add no archive and no post-actions.
+- The workflow list may show **Tests** in two rows after saving. Deleting one
+  has removed both, so leave them.
 
 Tests and TestFlight builds share the team's monthly Xcode Cloud hours. To push
 a commit without testing it, put `[ci skip]` in its message.
