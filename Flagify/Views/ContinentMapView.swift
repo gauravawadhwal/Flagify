@@ -279,7 +279,9 @@ struct ContinentMapView: View {
         }
         context.stroke(outline.edge, with: .color(.white), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
         if let halo = outline.halo {
-            context.fill(halo, with: .color(color.opacity(0.35)))
+            // Pale, whatever colours the neighbours are, so the country shows up on it.
+            context.fill(halo, with: .color(.white.opacity(0.7)))
+            context.fill(halo, with: .color(color.opacity(0.3)))
         }
         // A wider outline keeps the smallest islands visible.
         fill(outline.country, dot: outline.dot, with: color, outline: color,
