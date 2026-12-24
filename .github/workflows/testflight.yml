@@ -2,71 +2,90 @@ name: TestFlight
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: testflight
   cancel-in-progress: false
 
 jobs:
-  upload:
-    # Re-runs retain the original actor's privileges and reuse the build number.
+  start-build:
     if: >-
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
       github.run_attempt == 1 &&
-      ((github.event_name == 'workflow_dispatch' &&
-        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
-       (github.event_name == 'push' && !github.event.deleted &&
-        startsWith(github.ref, 'refs/tags/v')))
-    runs-on: macos-26
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
     environment: testflight
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Archive for iOS
-        run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          xcodegen generate
-          # Defer signing to distribution so the runner needs no development identity.
-          xcodebuild archive -project Flagify.xcodeproj -scheme Flagify \
-            -configuration Release -destination generic/platform=iOS \
-            -archivePath "$RUNNER_TEMP/Flagify.xcarchive" \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO
-
-      - name: Sign for App Store Connect and upload
+      - name: Start Flagify on Xcode Cloud
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
-          : "${TEAM_ID:?}" "${KEY_ID:?}" "${ISSUER_ID:?}" "${PRIVATE_KEY:?}"
-          umask 077
-          export API_PRIVATE_KEYS_DIR
-          API_PRIVATE_KEYS_DIR=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")
-          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
-          key="$API_PRIVATE_KEYS_DIR/AuthKey_$KEY_ID.p8"
-          printf '%s\n' "$PRIVATE_KEY" > "$key"
-          unset PRIVATE_KEY
+          node --input-type=module <<'NODE'
+          import { sign } from 'node:crypto';
 
-          options="$API_PRIVATE_KEYS_DIR/ExportOptions.plist"
-          plutil -create xml1 "$options"
-          plutil -insert method -string app-store-connect "$options"
-          plutil -insert signingStyle -string automatic "$options"
-          plutil -insert teamID -string "$TEAM_ID" "$options"
-          plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
+          const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_PRIVATE_KEY: key } = process.env;
+          if (!kid || !iss || !key) throw new Error('Missing testflight environment secrets');
 
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Flagify.xcarchive" \
-            -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$key" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
-          xcrun altool --upload-app -f "$RUNNER_TEMP/export/Flagify.ipa" \
-            --type ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+          const iat = Math.floor(Date.now() / 1000);
+          const header = encode({ alg: 'ES256', kid, typ: 'JWT' });
+          const claims = encode({ iss, iat, exp: iat + 600, aud: 'appstoreconnect-v1' });
+          const input = header + '.' + claims;
+          const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
+          const token = input + '.' + signature.toString('base64url');
+
+          const setup = 'Configure the TestFlight workflow in Xcode Cloud first (docs/testflight.md).';
+          const base = 'https://api.appstoreconnect.apple.com/v1/';
+          async function api(path, body) {
+            const url = new URL(path, base);
+            if (!url.href.startsWith(base)) throw new Error('Unexpected pagination URL');
+            const response = await fetch(url, {
+              method: body ? 'POST' : 'GET',
+              redirect: 'error',
+              headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            if (!response.ok) {
+              if (response.status === 404 && url.pathname.endsWith('/ciProduct')) throw new Error(setup);
+              throw new Error('App Store Connect ' + url.pathname + ' returned HTTP ' + response.status);
+            }
+            return response.json();
+          }
+
+          const { data: [app] } = await api('apps?filter[bundleId]=com.glabs.Flagify');
+          if (!app) throw new Error('Cannot find com.glabs.Flagify in App Store Connect');
+          const { data: product } = await api('apps/' + app.id + '/ciProduct');
+          if (!product) throw new Error(setup);
+
+          let path = 'ciProducts/' + product.id + '/workflows';
+          let workflow;
+          while (path && !workflow) {
+            const page = await api(path);
+            workflow = page.data.find(w => w.attributes.name === 'TestFlight');
+            path = page.links?.next;
+          }
+          if (!workflow) throw new Error(setup);
+          if (!workflow.attributes.isEnabled) throw new Error('Enable TestFlight in Xcode Cloud');
+
+          const repo = await api('ciWorkflows/' + workflow.id + '/repository?include=defaultBranch');
+          const branch = repo.included?.find(ref => ref.type === 'scmGitReferences' &&
+            ref.attributes.canonicalName === 'refs/heads/main' && !ref.attributes.isDeleted);
+          if (!branch) throw new Error('Expected main as the Xcode Cloud repository default branch');
+
+          const { data: run } = await api('ciBuildRuns', {
+            data: {
+              type: 'ciBuildRuns',
+              relationships: {
+                workflow: { data: { type: 'ciWorkflows', id: workflow.id } },
+                sourceBranchOrTag: { data: { type: 'scmGitReferences', id: branch.id } },
+              },
+            },
+          });
+          console.log('Started TestFlight on main. Xcode Cloud build run ' + run.id);
+          NODE
