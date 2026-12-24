@@ -3,7 +3,8 @@
 A crisp little iOS app for learning the flags of the world. Three ways to play:
 
 - **Practice** — you're shown a flag and four country names; tap the right one. After
-  answering, tap any country name to see where it is on a map.
+  answering, tap any country name to see where it is on a map. Tap a flag to open it
+  full screen and zoom in.
 - **Speak** — a hands-free quickfire round. A flag appears, you *say* the country out
   loud, and on-device speech recognition checks your answer and jumps to the next one.
   Stuck? **Hint** shows the continent, then the first letter.
@@ -19,6 +20,8 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
 ## Features
 
 - 🎴 Multiple-choice flag quiz with a tap-to-map reveal
+- 🔍 Full-screen flags you can pinch or double-tap to zoom, for the question and, once
+  you've answered, for every option
 - 🎙️ Hands-free voice quiz — guesses recognized **on-device** and matched phonetically,
   so "Chilly" still counts for Chile and "America" counts for the United States
 - 🎚️ Easy / Normal / Hard difficulty, shared across every mode (Hard leans toward
@@ -55,7 +58,7 @@ Flagify/
 │   │   └── GuessMatcher.swift     # Matching of spoken and typed guesses
 │   ├── Speech/SpeechRecognizer.swift  # Speech framework wrapper (protocol-based)
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
-│   │                              # MapQuizView, ContinentMapView
+│   │                              # MapQuizView, ContinentMapView, FlagDetailView
 │   ├── Resources/MapShapes.json   # Country outlines — generated, don't edit by hand
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests
