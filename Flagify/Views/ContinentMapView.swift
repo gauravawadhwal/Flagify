@@ -146,16 +146,21 @@ struct ContinentMapView: View {
         context.stroke(map.land.applying(transform), with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
 
         for (code, shape) in map.shapes where code != target?.code {
-            fill(shape, with: color(for: code), in: context, transform: transform)
+            let color = color(for: code)
+            // A grey border would swallow the colour of small islands.
+            let isSmallAndFilled = shape.halo != nil && marks[code] != nil
+            fill(shape, with: color, in: context, transform: transform,
+                 outline: isSmallAndFilled ? color : MapColors.border, lineWidth: isSmallAndFilled ? 1 : 0.5)
         }
 
         guard let target, let shape = map.shapes[target.code] else { return }
         let highlight = color(for: target.code)
         if let halo = shape.halo {
             let area = halo.applying(transform)
-            // One layer, so the fill and its outline don't darken each other.
-            context.drawLayer { layer in
-                layer.opacity = 0.35
+            // One see-through layer, so the fill and its outline don't darken each other.
+            var faded = context
+            faded.opacity = 0.35
+            faded.drawLayer { layer in
                 layer.fill(area, with: .color(highlight))
                 layer.stroke(area, with: .color(highlight),
                              style: StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round))
@@ -170,7 +175,7 @@ struct ContinentMapView: View {
     }
 
     private func fill(_ shape: ContinentMap.Shape, with color: Color, in context: GraphicsContext,
-                      transform: CGAffineTransform, outline: Color = MapColors.border, lineWidth: CGFloat = 0.5) {
+                      transform: CGAffineTransform, outline: Color, lineWidth: CGFloat) {
         let path = shape.path.applying(transform)
         context.fill(path, with: .color(color), style: FillStyle(eoFill: true))
         context.stroke(path, with: .color(outline), lineWidth: lineWidth)

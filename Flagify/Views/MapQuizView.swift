@@ -87,7 +87,10 @@ struct MapQuizView: View {
         VStack(spacing: 6) {
             Group {
                 if let map = maps[continent] {
-                    ContinentSilhouette(map: map).fill(MapColors.highlight.gradient)
+                    ContinentSilhouette(map: map)
+                        .fill(MapColors.highlight.gradient)
+                        .aspectRatio(map.size, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else {
                     ProgressView()
                 }
