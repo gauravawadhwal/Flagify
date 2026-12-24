@@ -23,9 +23,23 @@ final class AudioQuizModel {
     private let recognizer: FlagSpeechRecognizer
     private var advanceTask: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
+    private var restartTask: Task<Void, Never>?
+
+    /// When the current listening session started.
+    private var listeningSince = ContinuousClock.now
+    /// Sessions in a row that ended almost at once without hearing a word.
+    private var quickEnds = 0
 
     /// How long to wait after speech stops changing before counting a non-match wrong.
     private let silenceTimeout: UInt64 = 1_500_000_000   // 1.5s
+
+    /// A session shorter than this means recognition is failing. A longer one
+    /// ended because nobody spoke, which is fine to repeat.
+    private let quickEndLimit: Duration
+    /// Pause before listening again.
+    private let restartDelay: Duration
+    /// Quick ends in a row before the round gives up.
+    private let maxQuickEnds = 3
 
     /// Country names (plus common aliases) fed to the recognizer as hints.
     private let contextualStrings: [String] =
@@ -33,11 +47,19 @@ final class AudioQuizModel {
         ["USA", "America", "UK", "Britain", "England", "UAE", "Emirates",
          "Korea", "Holland", "Czech", "Burma", "Swaziland", "Ivory Coast"]
 
-    init(difficulty: Difficulty = .normal, recognizer: FlagSpeechRecognizer? = nil) {
+    init(difficulty: Difficulty = .normal,
+         recognizer: FlagSpeechRecognizer? = nil,
+         quickEndLimit: Duration = .seconds(1),
+         restartDelay: Duration = .milliseconds(300)) {
         self.difficulty = difficulty
+        self.quickEndLimit = quickEndLimit
+        self.restartDelay = restartDelay
         self.recognizer = recognizer ?? SFSpeechFlagRecognizer()
         self.recognizer.onResult = { [weak self] text, isFinal in
             self?.handle(text, isFinal: isFinal)
+        }
+        self.recognizer.onEnd = { [weak self] in
+            self?.handleEnd()
         }
     }
 
@@ -63,12 +85,13 @@ final class AudioQuizModel {
         }
         score = 0
         questionNumber = 0
+        quickEnds = 0
         nextQuestion()
     }
 
     func stop() {
         advanceTask?.cancel(); advanceTask = nil
-        silenceTask?.cancel(); silenceTask = nil
+        cancelListeningTasks()
         recognizer.stop()
         phase = .idle
         heard = ""
@@ -83,19 +106,57 @@ final class AudioQuizModel {
     // MARK: - Flow
 
     private func nextQuestion() {
-        silenceTask?.cancel(); silenceTask = nil
+        cancelListeningTasks()
 
         answer = pickAnswer(excluding: answer)
         questionNumber += 1
         heard = ""
         phase = .listening
+        listen()
+    }
 
+    private func listen() {
         do {
             try recognizer.start(contextualStrings: contextualStrings)
+            listeningSince = .now
         } catch {
-            unavailable = true
-            phase = .idle
+            giveUp()
         }
+    }
+
+    /// Ends the round because speech recognition doesn't work right now.
+    private func giveUp() {
+        stop()
+        unavailable = true
+    }
+
+    /// The recognizer stopped by itself, so listen again for the same flag.
+    private func handleEnd() {
+        guard phase == .listening else { return }
+        // A guess is already waiting on the silence timeout, which will judge it.
+        guard isBlank(heard) else { return }
+
+        if ContinuousClock.now - listeningSince < quickEndLimit {
+            quickEnds += 1
+        } else {
+            quickEnds = 0
+        }
+        guard quickEnds < maxQuickEnds else {
+            giveUp()
+            return
+        }
+
+        restartTask?.cancel()
+        restartTask = Task { [weak self, restartDelay] in
+            try? await Task.sleep(for: restartDelay)
+            guard let self, !Task.isCancelled, self.phase == .listening else { return }
+            self.listen()
+        }
+    }
+
+    private func cancelListeningTasks() {
+        silenceTask?.cancel(); silenceTask = nil
+        restartTask?.cancel(); restartTask = nil
     }
 
     private func pickAnswer(excluding previous: Country) -> Country {
@@ -116,6 +177,7 @@ final class AudioQuizModel {
     private func handle(_ text: String, isFinal: Bool) {
         guard phase == .listening else { return }
         heard = text
+        if !isBlank(text) { quickEnds = 0 }
 
         if GuessMatcher.matches(text, country: answer) {
             markCorrect()
@@ -133,7 +195,7 @@ final class AudioQuizModel {
     }
 
     private func markCorrect() {
-        silenceTask?.cancel(); silenceTask = nil
+        cancelListeningTasks()
         recognizer.stop()
         score += 1
         phase = .correct
@@ -141,7 +203,7 @@ final class AudioQuizModel {
     }
 
     private func markWrong() {
-        silenceTask?.cancel(); silenceTask = nil
+        cancelListeningTasks()
         recognizer.stop()
         phase = .wrong
         scheduleAdvance()
