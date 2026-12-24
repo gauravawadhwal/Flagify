@@ -30,7 +30,8 @@ EARTH_RADIUS = 6_371_000
 UNITS = 10_000        # map width, in output units
 INSET_UNITS = 1_000   # zoom-circle width, in output units
 GROUP_DENSITY = 0.011  # how sparse an island group may be before a close-up crops it
-MARGIN = 0.4          # land kept outside the frame, so any card shape is filled
+# Land is kept beyond the frame, enough to fill any card from this narrow to this wide.
+CARD_SHAPES = (0.6, 2.6)  # width / height
 
 # Projection centre (lat, lon) and the points the frame must contain (lat, lon).
 CONTINENTS = {
@@ -213,7 +214,10 @@ def build(name, countries, continents, other):
     frame = box(min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
     x0, y0, x1, y1 = frame.bounds
     width, height = x1 - x0, y1 - y0
-    reach = box(x0 - MARGIN * width, y0 - MARGIN * height, x1 + MARGIN * width, y1 + MARGIN * height)
+    reach_x = max(width, height * CARD_SHAPES[1]) / 2
+    reach_y = max(height, width / CARD_SHAPES[0]) / 2
+    middle = frame.centroid
+    reach = box(middle.x - reach_x, middle.y - reach_y, middle.x + reach_x, middle.y + reach_y)
 
     named = {c: projection.polygons(parts) for c, parts in countries.items()}
     # What each country's marker and close-up cover.
