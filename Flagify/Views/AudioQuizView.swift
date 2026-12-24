@@ -63,7 +63,7 @@ struct AudioQuizView: View {
 
             if model.permissionDenied { permissionNotice }
             if model.unavailable {
-                Text("Speech recognition isn't available on this device.")
+                Text("Speech recognition isn't available right now.")
                     .font(.footnote).foregroundStyle(.red)
             }
 
