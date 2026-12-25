@@ -1,51 +1,38 @@
 import SwiftUI
 
 /// Hands-free quiz: look at the flag, say the country out loud.
-/// Rendered inside `ContentView`, which supplies the background and controls.
+/// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct AudioQuizView: View {
     let model: AudioQuizModel
+    @Binding var difficulty: Difficulty
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 22) {
-            header
-            if model.isRunning {
-                flagCard
-                statusArea
-                Spacer(minLength: 0)
-                controls
-            } else {
-                Spacer()
-                startCard
-                Spacer()
+        FitOrScroll {
+            VStack(spacing: 16) {
+                GameHeader(
+                    title: model.isRunning ? "Question \(model.questionNumber)" : "Voice round",
+                    subtitle: "Say the country out loud",
+                    score: model.isRunning ? model.score : nil,
+                    difficulty: $difficulty, caption: \.caption
+                )
+                if model.isRunning {
+                    VStack(spacing: 16) {
+                        flagCard
+                        // Room for the hints and a long guess, so the flag keeps its size.
+                        statusArea
+                            .frame(minHeight: 130, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    controls
+                } else {
+                    startCard
+                        .frame(maxHeight: .infinity)
+                }
             }
         }
         .animation(.snappy, value: model.phase)
         .animation(.snappy, value: model.hintsTaken)
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.isRunning ? "Question \(model.questionNumber)" : "Voice round")
-                    .font(.title3.bold())
-                Text("Say the country out loud")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if model.isRunning {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(model.score)")
-                        .font(.title.bold())
-                        .foregroundStyle(.teal)
-                        .contentTransition(.numericText())
-                    Text("Score").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
     }
 
     // MARK: - Start screen
@@ -54,7 +41,7 @@ struct AudioQuizView: View {
         VStack(spacing: 20) {
             Image(systemName: "mic.circle.fill")
                 .font(.system(size: 84))
-                .foregroundStyle(.teal)
+                .foregroundStyle(.tint)
             Text("Quickfire voice round")
                 .font(.title2.bold())
             Text("A flag appears, you say the country. Guesses are recognized on-device and matched phonetically — get it right and it jumps straight to the next one.")
@@ -68,16 +55,9 @@ struct AudioQuizView: View {
                     .font(.footnote).foregroundStyle(.red)
             }
 
-            Button {
+            PrimaryButton(title: "Start", icon: "mic.fill") {
                 Task { await model.start() }
-            } label: {
-                Label("Start", systemImage: "mic.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.teal)
             .padding(.top, 4)
         }
         .padding(24)
@@ -98,18 +78,9 @@ struct AudioQuizView: View {
     // MARK: - Flag
 
     private var flagCard: some View {
-        Image(model.answer.code)
-            .resizable()
-            .scaledToFit()
-            .padding(20)
-            .frame(maxWidth: .infinity)
-            .frame(height: 190)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 2)
-            )
-            .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+        FlagCard(code: model.answer.code, border: borderColor, borderWidth: 2)
+            .accessibilityElement()
+            .accessibilityLabel(FlagDetail(country: model.answer, revealsName: false).accessibilityLabel)
             .id(model.answer)
             .transition(.scale.combined(with: .opacity))
     }
@@ -131,7 +102,7 @@ struct AudioQuizView: View {
             VStack(spacing: 10) {
                 Label("Listening…", systemImage: "waveform")
                     .font(.headline)
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(.tint)
                     .symbolEffect(.variableColor.iterative, options: .repeating)
                 hints
                 Text(model.heard.isEmpty ? "Say the country" : "“\(model.heard)”")
@@ -209,18 +180,19 @@ struct AudioQuizView: View {
             .disabled(model.phase != .listening)
         }
         .buttonStyle(.bordered)
-        .padding(.bottom, 8)
+        .padding(.bottom, 12)
     }
 
     private func controlLabel(_ title: String, icon: String) -> some View {
         Label(title, systemImage: icon)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
     }
 }
 
 #Preview {
-    AudioQuizView(model: AudioQuizModel())
+    AudioQuizView(model: AudioQuizModel(), difficulty: .constant(.normal))
         .padding()
 }

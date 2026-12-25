@@ -1,14 +1,12 @@
 import SwiftUI
 
 /// Map mode: choose a continent, look around on it, then name each country as it lights up.
-/// Rendered inside `ContentView`, which supplies the background and the
-/// mode/difficulty controls.
+/// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct MapQuizView: View {
     let model: MapQuizModel
     /// Whether Map mode is on screen. The outlines are loaded the first time it is.
     let isActive: Bool
-    /// True while the keyboard is up, so `ContentView` can make room for the map.
-    @Binding var isTyping: Bool
+    @Binding var difficulty: Difficulty
 
     @State private var maps: [Continent: ContinentMap] = [:]
     /// Keeps the continent open behind the quiz, to come back to.
@@ -27,7 +25,7 @@ struct MapQuizView: View {
             } else if let map = explore.map {
                 MapExploreView(
                     map: map, model: explore,
-                    quizCount: quizCount(map), isActive: isActive,
+                    quizCount: quizCount(map), isActive: isActive, difficulty: $difficulty,
                     play: { withAnimation(.snappy) { model.start(map) } },
                     close: { withAnimation(.snappy) { explore.close() } }
                 )
@@ -39,18 +37,23 @@ struct MapQuizView: View {
             guard isActive, maps.isEmpty else { return }
             maps = await Task.detached(priority: .userInitiated) { ContinentMap.loadAll() }.value
         }
-        .task(id: model.questionNumber) { focusFieldIfNeeded() }
+        .task(id: FocusCue(isActive: isActive, difficulty: model.difficulty, question: model.questionNumber)) {
+            guard isActive, model.isTyped, model.target != nil else {
+                isFieldFocused = false
+                return
+            }
+            guard !isFieldFocused else { return }
+            // The field can't take the keyboard until the list of difficulties has closed.
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled { isFieldFocused = true }
+        }
         .task(id: model.wasCorrect) {
             // Right answers move on by themselves; after a miss there is a name to read first.
             guard model.wasCorrect == true else { return }
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { advance() }
         }
-        .onChange(of: isActive) { focusFieldIfNeeded() }
-        .onChange(of: model.difficulty) { focusFieldIfNeeded() }
-        .onChange(of: isFieldFocused) { _, focused in
-            withAnimation(.snappy) { isTyping = focused }
-        }
+        .onChange(of: isActive) { if !isActive { isFieldFocused = false } }
     }
 
     private func quizCount(_ map: ContinentMap) -> Int {
@@ -62,8 +65,11 @@ struct MapQuizView: View {
         withAnimation(.snappy) { model.next() }
     }
 
-    private func focusFieldIfNeeded() {
-        isFieldFocused = isActive && model.isTyped && model.target != nil
+    /// What decides whether the keyboard should come up.
+    private struct FocusCue: Equatable {
+        let isActive: Bool
+        let difficulty: Difficulty
+        let question: Int
     }
 
     // MARK: - Choosing a continent
@@ -71,12 +77,10 @@ struct MapQuizView: View {
     private var continentPicker: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Pick a continent").font(.title3.bold())
-                    Text("Look around, then name each country as it lights up")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                GameHeader(
+                    title: "Pick a continent", subtitle: "Look around, then name every country",
+                    difficulty: $difficulty, caption: \.mapCaption
+                )
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                     ForEach(Continent.allCases) { continent in
                         Button {
@@ -148,20 +152,23 @@ struct MapQuizView: View {
 
     private func header(_ map: ContinentMap) -> some View {
         VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack {
                 MapBackButton(title: map.continent.rawValue, hint: "Ends the round and goes back to the map") {
                     text = ""
                     withAnimation(.snappy) { model.leave() }
                 }
                 Spacer()
+                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+            }
+            HStack(spacing: 10) {
+                ProgressView(value: Double(model.filledCount), total: Double(max(model.pool.count, 1)))
+                    .tint(MapColors.highlight)
                 Text("\(model.filledCount) of \(model.pool.count)")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(MapColors.highlight)
                     .contentTransition(.numericText())
             }
-            ProgressView(value: Double(model.filledCount), total: Double(max(model.pool.count, 1)))
-                .tint(MapColors.highlight)
         }
     }
 
@@ -365,6 +372,6 @@ private struct ContinentSilhouette: Shape {
 }
 
 #Preview {
-    MapQuizView(model: MapQuizModel(), isActive: true, isTyping: .constant(false))
+    MapQuizView(model: MapQuizModel(), isActive: true, difficulty: .constant(.normal))
         .padding()
 }
