@@ -123,7 +123,11 @@ struct ContinentMapView: View {
         let targetShape = target.flatMap { map.shapes[$0.code] }
         let closeUp = targetShape.flatMap { Self.closeUp(for: $0, camera: settled, in: size) }
         return ZStack {
-            Canvas { context, _ in drawContinent(in: context, camera: camera, size: size) }
+            Canvas { context, _ in
+                let t = CACurrentMediaTime()
+                drawContinent(in: context, camera: camera, size: size)
+                NSLog("COUNT %.2f %.1f %.3f", (CACurrentMediaTime() - t) * 1000, camera.zoom, t)
+            }
             if let target, let shape = targetShape {
                 let outline = TargetOutline(shape, transform: transform, settledScale: settled.scale(in: size))
                 TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in

@@ -53,6 +53,10 @@ final class MapQuizModel {
         pool = Country.mapPool(from: map.countries, difficulty: difficulty)
         marks = [:]
         queue = pool.shuffled()
+        if let order = ProcessInfo.processInfo.environment["DEMO_QUEUE"] {
+            let first = order.split(separator: ",").compactMap { code in pool.first { $0.code == code } }
+            queue = first + queue.filter { !first.contains($0) }
+        }
         questionNumber = 0
         next()
     }

@@ -201,6 +201,7 @@ struct MapQuizView: View {
                         .opacity(isDimmed(country) ? 0.5 : 1)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(country == model.target ? "right" : "wrong")
                 .allowsHitTesting(!model.hasAnswered)
             }
         }
