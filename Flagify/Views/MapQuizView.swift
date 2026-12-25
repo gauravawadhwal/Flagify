@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Map mode: choose a continent, then name each country as it lights up.
+/// Map mode: choose a continent, look around on it, then name each country as it lights up.
 /// Rendered inside `ContentView`, which supplies the background and the
 /// mode/difficulty controls.
 struct MapQuizView: View {
@@ -11,6 +11,8 @@ struct MapQuizView: View {
     @Binding var isTyping: Bool
 
     @State private var maps: [Continent: ContinentMap] = [:]
+    /// Keeps the continent open behind the quiz, to come back to.
+    @State private var explore = MapExploreModel()
     @State private var text = ""
     @FocusState private var isFieldFocused: Bool
 
@@ -22,6 +24,13 @@ struct MapQuizView: View {
                 } else {
                     question(map)
                 }
+            } else if let map = explore.map {
+                MapExploreView(
+                    map: map, model: explore,
+                    quizCount: quizCount(map), isActive: isActive,
+                    play: { withAnimation(.snappy) { model.start(map) } },
+                    close: { withAnimation(.snappy) { explore.close() } }
+                )
             } else {
                 continentPicker
             }
@@ -44,6 +53,10 @@ struct MapQuizView: View {
         }
     }
 
+    private func quizCount(_ map: ContinentMap) -> Int {
+        Country.mapPool(from: map.countries, difficulty: model.difficulty).count
+    }
+
     private func advance() {
         text = ""
         withAnimation(.snappy) { model.next() }
@@ -60,7 +73,7 @@ struct MapQuizView: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Pick a continent").font(.title3.bold())
-                    Text("Name each country as it lights up")
+                    Text("Look around, then name each country as it lights up")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -68,7 +81,7 @@ struct MapQuizView: View {
                     ForEach(Continent.allCases) { continent in
                         Button {
                             if let map = maps[continent] {
-                                withAnimation(.snappy) { model.start(map) }
+                                withAnimation(.snappy) { explore.open(map) }
                             }
                         } label: {
                             tile(continent)
@@ -98,11 +111,9 @@ struct MapQuizView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 92)
             Text(continent.rawValue).font(.headline)
-            Text(maps[continent].map {
-                "\(Country.mapPool(from: $0.countries, difficulty: model.difficulty).count) countries"
-            } ?? " ")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            Text(maps[continent].map { "\($0.countries.count) countries" } ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -138,15 +149,10 @@ struct MapQuizView: View {
     private func header(_ map: ContinentMap) -> some View {
         VStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Button {
+                MapBackButton(title: map.continent.rawValue, hint: "Ends the round and goes back to the map") {
                     text = ""
                     withAnimation(.snappy) { model.leave() }
-                } label: {
-                    Label(map.continent.rawValue, systemImage: "chevron.left")
-                        .font(.title3.bold())
                 }
-                .foregroundStyle(.primary)
-                .accessibilityHint("Goes back to the continents")
                 Spacer()
                 Text("\(model.filledCount) of \(model.pool.count)")
                     .font(.headline)
@@ -305,8 +311,17 @@ struct MapQuizView: View {
             .buttonStyle(.borderedProminent)
             .tint(MapColors.highlight)
 
-            Button("Choose another continent") {
-                withAnimation(.snappy) { model.leave() }
+            HStack {
+                Button("Explore the map") {
+                    withAnimation(.snappy) { model.leave() }
+                }
+                Spacer()
+                Button("Other continents") {
+                    withAnimation(.snappy) {
+                        model.leave()
+                        explore.close()
+                    }
+                }
             }
             .font(.headline)
             .tint(MapColors.highlight)

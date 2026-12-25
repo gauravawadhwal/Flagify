@@ -8,8 +8,8 @@ A crisp little iOS app for learning the flags of the world. Three ways to play:
 - **Speak** — a hands-free quickfire round. A flag appears, you *say* the country out
   loud, and on-device speech recognition checks your answer and jumps to the next one.
   Stuck? **Hint** shows the continent, then the first letter.
-- **Map** — pick a continent and name each country as it lights up, until the whole map
-  is filled in.
+- **Map** — pick a continent and look around: tap a country to see its name and flag. Then
+  play, and name each country as it lights up until the whole map is filled in.
 
 Pick a difficulty (**Easy / Normal / Hard**) that applies to every mode. It covers all
 **197 sovereign countries**, and the flag images are bundled in the app, so it works
@@ -26,6 +26,8 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
   so "Chilly" still counts for Chile and "America" counts for the United States
 - 🎚️ Easy / Normal / Hard difficulty, shared across every mode (Hard leans toward
   obscure flags, and asks you to type the names on the map)
+- 📖 An atlas of every continent: more names appear as you zoom in, and you can hide them
+  to test yourself
 - 🧭 Continent map game: green for right first time, yellow for right after a miss, and
   missed countries come back until the map is full. The map moves to each country by
   itself, and you can pinch, drag or double-tap to look around. The smallest countries
@@ -55,11 +57,13 @@ Flagify/
 │   │   ├── Difficulty.swift       # Easy/Normal/Hard pools + Hard-mode weighting
 │   │   ├── QuizGame.swift         # Tap-quiz state & scoring
 │   │   ├── AudioQuizModel.swift   # Voice-quiz state machine
+│   │   ├── MapExploreModel.swift  # The open continent and country in the atlas
 │   │   ├── MapQuizModel.swift     # Map-quiz rounds, marks & options
 │   │   └── GuessMatcher.swift     # Matching of spoken and typed guesses
 │   ├── Speech/SpeechRecognizer.swift  # Speech framework wrapper (protocol-based)
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
-│   │                              # MapQuizView, ContinentMapView, MapCamera, FlagDetailView
+│   │                              # MapQuizView, MapExploreView, ContinentMapView, MapCamera,
+│   │                              # MapLabel, FlagDetailView
 │   ├── Resources/MapShapes.json   # Country outlines — generated, don't edit by hand
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests

@@ -43,6 +43,10 @@ struct ContinentMap {
     let shapes: [String: Shape]
     /// The countries on this map, in alphabetical order.
     let countries: [Country]
+    /// The countries that touch each country, or surround it, keyed by country code.
+    let neighbours: [String: Set<String>]
+    /// Which of `tintCount` colours each country has in the atlas. Neighbours never share one.
+    let tints: [String: Int]
 
     /// One piece of land, with its bounds so that drawing can skip it when it's out of view.
     struct Land {
@@ -122,6 +126,8 @@ extension ContinentMap {
             )
         }
         countries = Country.all.filter { file.countries[$0.code] != nil }
+        neighbours = Self.findNeighbours(in: shapes, outlines: file.countries.mapValues(\.rings))
+        tints = Self.pickTints(for: neighbours)
     }
 
     private struct FileMap: Decodable {
@@ -144,6 +150,132 @@ extension ContinentMap {
         let side: CGFloat
         let country: [[Int]]
         let land: [[Int]]
+    }
+}
+
+// MARK: - Atlas colours
+
+extension ContinentMap {
+    /// Four are always enough for a flat map.
+    static let tintCount = 4
+
+    private struct GridPoint: Hashable {
+        let x: Int
+        let y: Int
+    }
+
+    /// Neighbours have identical points along their border, because the script simplifies
+    /// all outlines together.
+    private static func findNeighbours(in shapes: [String: Shape],
+                                       outlines: [String: [[Int]]]) -> [String: Set<String>] {
+        var neighbours = shapes.mapValues { _ in Set<String>() }
+        func connect(_ a: String, _ b: String) {
+            guard a != b else { return }
+            neighbours[a]?.insert(b)
+            neighbours[b]?.insert(a)
+        }
+
+        let points: [String: [GridPoint]] = outlines.mapValues { rings in
+            rings.flatMap { ring in
+                stride(from: 0, to: ring.count - 1, by: 2).map { GridPoint(x: ring[$0], y: ring[$0 + 1]) }
+            }
+        }
+        var owners: [GridPoint: Set<String>] = [:]
+        for (code, outline) in points {
+            for point in outline { owners[point, default: []].insert(code) }
+        }
+        for codes in owners.values where codes.count > 1 {
+            for a in codes { for b in codes { connect(a, b) } }
+        }
+
+        // The smallest ones may have lost their shared border, or lie just off a coast.
+        for (code, shape) in shapes where shape.isSpeck {
+            let reach = shape.size / 2 + 30
+            for (other, outline) in points where other != code {
+                let isNear = outline.contains {
+                    hypot(CGFloat($0.x) - shape.dot.x, CGFloat($0.y) - shape.dot.y) <= reach
+                }
+                if isNear || shapes[other]?.contains(shape.dot) == true { connect(code, other) }
+            }
+        }
+        return neighbours
+    }
+
+    /// Colours the most constrained country first, using the rarest colour that is free.
+    private static func pickTints(for neighbours: [String: Set<String>]) -> [String: Int] {
+        var tints: [String: Int] = [:]
+        var uses: [Int: Int] = [:]
+        func taken(around code: String) -> Set<Int> {
+            Set((neighbours[code] ?? []).compactMap { tints[$0] })
+        }
+        while tints.count < neighbours.count {
+            let next = neighbours.keys.filter { tints[$0] == nil }.min { a, b in
+                let first = (-taken(around: a).count, -(neighbours[a]?.count ?? 0), a)
+                let second = (-taken(around: b).count, -(neighbours[b]?.count ?? 0), b)
+                return first < second
+            }
+            guard let next else { break }
+            let used = taken(around: next)
+            let tint = (0..<tintCount).filter { !used.contains($0) }
+                .min { (uses[$0, default: 0], $0) < (uses[$1, default: 0], $1) } ?? 0
+            tints[next] = tint
+            uses[tint, default: 0] += 1
+        }
+        return tints
+    }
+}
+
+// MARK: - Finding a country
+
+extension ContinentMap.Shape {
+    /// Too small to put a name on, or to share a border at this level of detail.
+    var isSpeck: Bool { size < 130 }
+
+    func contains(_ point: CGPoint) -> Bool {
+        bounds.contains(point) && path.contains(point, eoFill: true)
+    }
+
+    /// Roughly how far a point outside the country is from its outline.
+    fileprivate func distance(to point: CGPoint) -> CGFloat {
+        var nearest = hypot(dot.x - point.x, dot.y - point.y)
+        path.forEach { element in
+            switch element {
+            case .move(let corner), .line(let corner):
+                nearest = min(nearest, hypot(corner.x - point.x, corner.y - point.y))
+            default: break
+            }
+        }
+        return nearest
+    }
+}
+
+extension ContinentMap {
+    /// The country a finger at `point` means, or nil for open sea and land outside this
+    /// continent.
+    /// - Parameter scale: Points on screen per map unit. Small countries are easier to hit
+    ///   than they look.
+    func country(at point: CGPoint, scale: CGFloat) -> Country? {
+        guard scale > 0, let code = self.code(at: point, scale: scale) else { return nil }
+        return countries.first { $0.code == code }
+    }
+
+    private func code(at point: CGPoint, scale: CGFloat) -> String? {
+        func toDot(_ shape: Shape) -> CGFloat { hypot(shape.dot.x - point.x, shape.dot.y - point.y) * scale }
+        let touched = shapes.first { $0.value.contains(point) }
+
+        // The smaller it looks, the wider the area around it that counts.
+        let small = shapes.filter { toDot($0.value) < 16 - $0.value.size * scale }
+            .min { toDot($0.value) < toDot($1.value) }
+        if let small, touched.map({ toDot(small.value) < toDot($0.value) }) ?? true { return small.key }
+        if let touched { return touched.key }
+        if land.contains(where: { $0.bounds.contains(point) && $0.path.contains(point) }) { return nil }
+
+        // Just off the coast.
+        let reach = 24 / scale
+        return shapes.filter { $0.value.bounds.insetBy(dx: -reach, dy: -reach).contains(point) }
+            .map { (code: $0.key, distance: $0.value.distance(to: point)) }
+            .filter { $0.distance <= reach }
+            .min { $0.distance < $1.distance }?.code
     }
 }
 

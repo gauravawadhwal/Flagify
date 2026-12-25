@@ -34,7 +34,17 @@ struct TargetPulse: Equatable {
 ///
 /// The map moves to each country by itself. A pinch, drag or double tap takes over until
 /// the next one.
+///
+/// The same map is an atlas when `atlas` is set: every country has a colour, and tapping
+/// one makes it the target.
 struct ContinentMapView: View {
+    struct Atlas {
+        /// Whether to write the names of the countries on the map. The target always has its name.
+        var showsNames: Bool
+        /// Called with the country under a tap, or nil for the sea.
+        var onTap: (Country?) -> Void
+    }
+
     let map: ContinentMap
     /// Codes of the countries in this round; the rest are drawn as plain land.
     let pool: Set<String>
@@ -46,8 +56,12 @@ struct ContinentMapView: View {
     var isAnswered = false
     /// False while another quiz is on screen, so the glow doesn't run unseen.
     var isActive = true
+    var atlas: Atlas?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @State private var camera: MapCamera
     /// The move in progress, if the map is moving by itself.
     @State private var flight: MapFlight?
@@ -58,9 +72,13 @@ struct ContinentMapView: View {
     @State private var isMoveStale = false
     /// Resets itself when a gesture ends or is interrupted.
     @GestureState private var isGesturing = false
+    /// The names in the atlas, prepared once per size of the view.
+    @State private var names: [String: Name] = [:]
+    @State private var labelStyle = MapLabelStyle()
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
-         target: Country? = nil, questionNumber: Int = 0, isAnswered: Bool = false, isActive: Bool = true) {
+         target: Country? = nil, questionNumber: Int = 0, isAnswered: Bool = false, isActive: Bool = true,
+         atlas: Atlas? = nil) {
         self.map = map
         self.pool = pool
         self.marks = marks
@@ -68,6 +86,7 @@ struct ContinentMapView: View {
         self.questionNumber = questionNumber
         self.isAnswered = isAnswered
         self.isActive = isActive
+        self.atlas = atlas
         _camera = State(initialValue: MapCamera(mapSize: map.size))
     }
 
@@ -75,23 +94,33 @@ struct ContinentMapView: View {
         GeometryReader { proxy in
             let size = proxy.size
             let settled = flight?.to ?? liveCamera(in: size)
+            // Read here, because a Canvas doesn't notice when they change.
+            let names = names
             TimelineView(.animation(paused: flight == nil)) { timeline in
-                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, size: size)
+                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, names: names,
+                       size: size)
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
             .onTapGesture(count: 2) { doubleTap(at: $0, in: size) }
+            // After the double tap, which it has to wait for.
+            .gesture(SpatialTapGesture().onEnded { tap(at: $0.location, in: size) },
+                     including: atlas == nil ? .subviews : .all)
             .accessibilityElement()
-            .accessibilityLabel(target == nil
-                ? "Map of \(map.continent.rawValue)"
-                : "Map of \(map.continent.rawValue) with one country lit up")
+            .accessibilityLabel(spokenLabel)
+            .accessibilityValue(spokenValue)
             .accessibilityIdentifier("continentMap")
             .overlay(alignment: .bottomTrailing) { viewButton(settled: settled, in: size) }
             .onAppear {
                 // A moment on the whole continent first, to show where the country is.
                 follow(in: size, after: 0.5)
             }
-            .onChange(of: Question(number: questionNumber, target: target)) { follow(in: size) }
+            .onChange(of: Question(number: questionNumber, target: target)) {
+                // Tapping the sea in the atlas only puts the light out.
+                if atlas == nil || target != nil { follow(in: size) }
+            }
+            .onChange(of: LabelLook(size: size, typeSize: typeSize, colorScheme: colorScheme, displayScale: displayScale),
+                      initial: true) { placeLabels(in: size) }
             .onChange(of: size) { refit(in: size) }
             .onChange(of: isGesturing) {
                 guard !isGesturing else { return }
@@ -115,13 +144,28 @@ struct ContinentMapView: View {
         )
     }
 
-    /// Three layers, so the glow can move without redrawing the continent.
+    private var spokenLabel: String {
+        let name = "Map of \(map.continent.rawValue)"
+        return target == nil || atlas != nil ? name : name + " with one country lit up"
+    }
+
+    /// The lit-up country. In the quiz, that would be the answer.
+    private var spokenValue: String {
+        atlas == nil ? "" : target?.name ?? ""
+    }
+
+    /// Separate layers, so the glow can move without redrawing the continent.
     /// - Parameter settled: Where the map will be once it stops moving. Decides how the
     ///   target is marked, so that doesn't change on the way.
-    private func layers(camera: MapCamera, settled: MapCamera, size: CGSize) -> some View {
+    private func layers(camera: MapCamera, settled: MapCamera, names: [String: Name],
+                        size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let targetShape = target.flatMap { map.shapes[$0.code] }
-        let closeUp = targetShape.flatMap { Self.closeUp(for: $0, camera: settled, in: size) }
+        let closeUp = targetShape.flatMap { shape in
+            // Someone who has moved on in the atlas doesn't need it any more.
+            atlas != nil && !settled.visibleRect(in: size).contains(shape.dot)
+                ? nil : Self.closeUp(for: shape, camera: settled, in: size)
+        }
         return ZStack {
             Canvas { context, _ in drawContinent(in: context, camera: camera, size: size) }
             if let target, let shape = targetShape {
@@ -133,6 +177,13 @@ struct ContinentMapView: View {
                         draw(outline, color: color(for: target.code), pulse: isAnswered ? nil : pulse, in: context)
                     }
                 }
+            }
+            if atlas != nil {
+                Canvas { context, _ in
+                    drawNames(names, in: context, camera: camera, settled: settled, size: size)
+                }
+            }
+            if let target, let shape = targetShape {
                 if let closeUp {
                     let place = settled.transform(in: size)
                     let circle = Self.closeUpFrame(
@@ -160,6 +211,7 @@ struct ContinentMapView: View {
     /// Where the map goes by itself: the current country and what is around it.
     private func home(in size: CGSize) -> MapCamera {
         guard let shape = target.flatMap({ map.shapes[$0.code] }) else { return MapCamera(mapSize: map.size) }
+        if atlas != nil { return (flight?.to ?? camera).moved(to: shape, on: map, in: size) }
         return MapCamera(framing: shape, on: map, in: size)
     }
 
@@ -197,16 +249,21 @@ struct ContinentMapView: View {
     private func viewButton(settled: MapCamera, in size: CGSize) -> some View {
         // For a large country they are the same, so there is nowhere to go.
         let home = self.home(in: size)
-        if target != nil, home.zoom > 1 || settled != home {
+        // The atlas can be zoomed in without a country to go back to.
+        let zoomsOut = atlas == nil ? isFollowing : settled.zoom > 1
+        let isUseful = atlas == nil
+            ? target != nil && (home.zoom > 1 || settled != home)
+            : zoomsOut || home.zoom > 1
+        if isUseful {
             Button {
-                if isFollowing {
+                if zoomsOut {
                     isFollowing = false
                     fly(to: MapCamera(mapSize: map.size), in: size)
                 } else {
                     follow(in: size)
                 }
             } label: {
-                Image(systemName: isFollowing ? "arrow.down.right.and.arrow.up.left" : "scope")
+                Image(systemName: zoomsOut ? "arrow.down.right.and.arrow.up.left" : "scope")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(MapColors.highlight)
                     .frame(width: 40, height: 40)
@@ -216,7 +273,7 @@ struct ContinentMapView: View {
             }
             .buttonStyle(.plain)
             .padding(8)
-            .accessibilityLabel(isFollowing ? "Show the whole continent" : "Go to the lit-up country")
+            .accessibilityLabel(zoomsOut ? "Show the whole continent" : "Go to the lit-up country")
             .accessibilityIdentifier("mapViewButton")
         }
     }
@@ -243,12 +300,18 @@ struct ContinentMapView: View {
         if current.zoom > 1 {
             isFollowing = false
             fly(to: MapCamera(mapSize: map.size), in: size)
-        } else if home(in: size).zoom > 1 {
+        } else if atlas == nil, home(in: size).zoom > 1 {
             follow(in: size)
         } else {
             isFollowing = false
             fly(to: current.zoomed(by: 3, around: location, in: size), in: size)
         }
+    }
+
+    private func tap(at location: CGPoint, in size: CGSize) {
+        let current = flight?.camera(at: .now) ?? camera
+        let point = location.applying(current.transform(in: size).inverted())
+        atlas?.onTap(map.country(at: point, scale: current.scale(in: size)))
     }
 
     /// Stops the map where it is, so a finger can take over.
@@ -278,7 +341,7 @@ struct ContinentMapView: View {
     // MARK: - Drawing
 
     /// Whether the target is glowing with movement.
-    private var isPulsing: Bool { isActive && !isAnswered && !reduceMotion }
+    private var isPulsing: Bool { isActive && !isAnswered && !reduceMotion && atlas == nil }
 
     /// Everything but the target. Skips what is out of view, so it keeps up while moving.
     private func drawContinent(in context: GraphicsContext, camera: MapCamera, size: CGSize) {
@@ -296,12 +359,87 @@ struct ContinentMapView: View {
             context.stroke(path, with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
         }
 
+        // Dots go on top, or a surrounding country could cover them.
+        var dots: [(path: Path, color: Color, outline: Color)] = []
         for (code, shape) in map.shapes where code != target?.code && shape.bounds.intersects(visible) {
             let color = color(for: code)
             // A grey border would swallow the colour of small islands.
             let outline = marks[code] == nil ? MapColors.border : shape.halo == nil ? .black.opacity(0.25) : color
-            fill(shape.path.applying(transform), dot: Self.dot(for: shape, transform: transform),
-                 with: color, outline: outline, lineWidth: 0.5, in: context)
+            fill(shape.path.applying(transform), with: color, outline: outline, lineWidth: 0.5, in: context)
+            if let dot = Self.dot(for: shape, transform: transform) { dots.append((dot, color, outline)) }
+        }
+        for dot in dots {
+            fill(dot.path, with: dot.color, outline: dot.outline, lineWidth: 0.5, in: context)
+        }
+    }
+
+    // MARK: - Names
+
+    private struct Name {
+        let label: MapLabel
+        let picture: MapLabelStyle.Picture
+    }
+
+    /// What the names' places and pictures depend on.
+    private struct LabelLook: Equatable {
+        let size: CGSize
+        let typeSize: DynamicTypeSize
+        let colorScheme: ColorScheme
+        let displayScale: CGFloat
+    }
+
+    private func placeLabels(in size: CGSize) {
+        guard atlas != nil else { return }
+        let style = MapLabelStyle()
+        labelStyle = style
+        names = MapLabel.place(on: map, wholeScale: MapCamera(mapSize: map.size).scale(in: size),
+                               measure: style.measure).mapValues {
+            Name(label: $0, picture: style.picture(of: $0, colorScheme: colorScheme, displayScale: displayScale))
+        }
+    }
+
+    private func drawNames(_ names: [String: Name], in context: GraphicsContext, camera: MapCamera,
+                           settled: MapCamera, size: CGSize) {
+        let transform = camera.transform(in: size)
+        let scale = camera.scale(in: size)
+        let wholeScale = MapCamera(mapSize: map.size).scale(in: size)
+        let view = CGRect(origin: .zero, size: size)
+
+        // The target's name always shows, and others make way for it.
+        var targetFrame = CGRect.null
+        if let target, let label = names[target.code]?.label, let shape = map.shapes[target.code] {
+            var center = label.center(transform)
+            var isOnTop = label.offset == .zero
+            if isOnTop, shape.size * scale < label.size.width {
+                // The name would hide the country, so it goes underneath.
+                isOnTop = false
+                center = CGPoint(x: shape.focus.midX, y: shape.focus.maxY).applying(transform)
+                center.y += label.size.height / 2 + 6
+            }
+            if TargetOutline.needsHalo(shape, settledScale: settled.scale(in: size)) {
+                // Clear of the ring around it.
+                center.x += label.offset.width == 0 ? 0 : label.offset.width < 0 ? -9 : 9
+                center.y += label.offset.height == 0 ? 0 : label.offset.height < 0 ? -9 : 9
+            }
+            targetFrame = CGRect(x: center.x - label.size.width / 2, y: center.y - label.size.height / 2,
+                                 width: label.size.width, height: label.size.height)
+            if isOnTop {
+                labelStyle.draw(label, at: center, color: .white, edge: MapColors.highlight, in: context)
+            } else {
+                labelStyle.draw(label, at: center, in: context)
+            }
+        }
+        guard atlas?.showsNames == true else { return }
+        for (code, name) in names where code != target?.code && name.label.minScale <= scale * 1.001 {
+            let label = name.label
+            let frame = label.frame(transform)
+            guard frame.intersects(view), !frame.intersects(targetFrame) else { continue }
+            // Names that aren't there from the start fade in as they get their room, and are
+            // fully there once the map stops.
+            let ramp = min(settled.scale(in: size) / label.minScale - 1, 0.06)
+            let isFading = ramp > 0.001 && label.minScale > wholeScale * 1.001
+            let opacity = isFading ? min(Double((scale / label.minScale - 1) / ramp), 1) : 1
+            name.picture.draw(at: label.center(transform), opacity: opacity, in: context)
         }
     }
 
@@ -317,14 +455,10 @@ struct ContinentMapView: View {
         shape.size * scale < 12
     }
 
-    private func fill(_ country: Path, dot: Path?, with color: Color, outline: Color, lineWidth: CGFloat,
+    private func fill(_ country: Path, with color: Color, outline: Color, lineWidth: CGFloat,
                       in context: GraphicsContext) {
         context.fill(country, with: .color(color), style: FillStyle(eoFill: true))
         context.stroke(country, with: .color(outline), lineWidth: lineWidth)
-        if let dot {
-            context.fill(dot, with: .color(color))
-            context.stroke(dot, with: .color(outline), lineWidth: lineWidth)
-        }
     }
 
     /// The target's outlines on screen, worked out once rather than for every frame.
@@ -339,12 +473,16 @@ struct ContinentMapView: View {
         init(_ shape: ContinentMap.Shape, transform: CGAffineTransform, settledScale: CGFloat) {
             country = shape.path.applying(transform)
             dot = ContinentMapView.dot(for: shape, transform: transform)
-            let isScattered = shape.size < 0.25 * max(shape.focus.width, shape.focus.height)
-            let needsHalo = isScattered || ContinentMapView.isTiny(shape, scale: settledScale)
-            halo = !needsHalo ? nil : shape.halo.map {
+            halo = !Self.needsHalo(shape, settledScale: settledScale) ? nil : shape.halo.map {
                 let area = $0.applying(transform)
                 return area.union(area.strokedPath(StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round)))
             }
+        }
+
+        /// Whether a country needs help to be noticed.
+        static func needsHalo(_ shape: ContinentMap.Shape, settledScale: CGFloat) -> Bool {
+            let isScattered = shape.size < 0.25 * max(shape.focus.width, shape.focus.height)
+            return shape.halo != nil && (isScattered || ContinentMapView.isTiny(shape, scale: settledScale))
         }
     }
 
@@ -366,8 +504,9 @@ struct ContinentMapView: View {
             context.fill(halo, with: .color(color.opacity(0.3)))
         }
         // A wider outline keeps the smallest islands visible.
-        fill(outline.country, dot: outline.dot, with: color, outline: color,
-             lineWidth: outline.halo == nil ? 0.5 : 1.5, in: context)
+        for path in [outline.country, outline.dot].compactMap({ $0 }) {
+            fill(path, with: color, outline: color, lineWidth: outline.halo == nil ? 0.5 : 1.5, in: context)
+        }
         if let pulse {
             context.fill(outline.country, with: .color(.white.opacity(0.35 * pulse.lift)),
                          style: FillStyle(eoFill: true))
@@ -438,6 +577,7 @@ struct ContinentMapView: View {
     private func color(for code: String) -> Color {
         guard pool.contains(code) else { return MapColors.otherLand }
         if code == target?.code, !isAnswered { return MapColors.highlight }
+        if atlas != nil { return MapColors.tints[map.tints[code] ?? 0] }
         return marks[code].map(MapColors.color(for:)) ?? MapColors.unanswered
     }
 }
@@ -448,6 +588,16 @@ enum MapColors {
     static let unanswered = Color(.secondarySystemGroupedBackground)
     static let border = Color(.systemGray)
     static let highlight = Color(.systemIndigo)
+    /// Drawn around names, to lift them off the map.
+    static let nameEdge = UIColor { UIColor.systemBackground.resolvedColor(with: $0).withAlphaComponent(0.85) }
+    /// The countries in the atlas: pale enough for the names and the lit-up country to
+    /// stand out. As many as `ContinentMap.tintCount`.
+    static let tints = [
+        tint(light: 0xB2DFBE, dark: 0x3A6B4C),
+        tint(light: 0xFAE2A0, dark: 0x75652F),
+        tint(light: 0xF7C8AA, dark: 0x80513A),
+        tint(light: 0xF0BECD, dark: 0x79445A)
+    ]
 
     static func color(for mark: MapQuizModel.Mark) -> Color {
         switch mark {
@@ -455,5 +605,13 @@ enum MapColors {
         case .later: Color(.systemYellow)
         case .missed: Color(.systemRed)
         }
+    }
+
+    private static func tint(light: UInt32, dark: UInt32) -> Color {
+        Color(UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
     }
 }
