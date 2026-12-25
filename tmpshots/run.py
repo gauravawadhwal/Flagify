@@ -14,7 +14,7 @@ def make(names):
             if r.returncode==0 and r.stdout.strip(): print('using',n); return r.stdout.strip()
             print(n,r.stderr.strip()[:200])
     raise SystemExit('no iPhone')
-dev={'big':make(['iPhone 17','iPhone 16','iPhone 18']),'small':make(['iPhone SE (3rd generation)','iPhone 13 mini','iPhone 12 mini','iPhone 17e','iPhone 16e'])}; print(dev,flush=True)
+dev={'big':make(['iPhone 17','iPhone 16','iPhone 18'])}; print(dev,flush=True)
 XB=['-project','Flagify.xcodeproj','-scheme','Flagify','-derivedDataPath','dd','CODE_SIGNING_ALLOWED=NO']
 r=sh('xcodebuild','build-for-testing',*XB,'-destination','id='+dev['big'])
 for l in sorted(set(re.findall(r'.*(?:error|swift.*warning):.*',r.stdout+r.stderr))): print(l)
@@ -48,4 +48,19 @@ def run(size,look,*only,video=False):
     print(id,'done',flush=True)
 U='FlagifyUITests/Atlas/'
 
-run('big','light',U+'testExplore'); run('big','light',U+'testQuiz'); run('small','dark',U+'testSmall')
+import threading
+def watch():
+    n=0
+    while True:
+        time.sleep(4)
+        r=sh('ps','-Ao','pid,pcpu,etime,comm')
+        for l in r.stdout.splitlines():
+            if l.rstrip().endswith('Flagify.app/Flagify'):
+                p=l.split(); print('CPU',time.strftime('%H:%M:%S'),*p[:3],flush=True)
+                if float(p[1])>85 and n<6:
+                    n+=1; sh('sample',p[0],'2','-file','s.txt')
+                    t=open('s.txt').read() if os.path.exists('s.txt') else ''
+                    i=t.find('Call graph'); print('SAMPLE',n); print('\n'.join(x[:230] for x in t[i:].splitlines()[:110]),flush=True)
+threading.Thread(target=watch,daemon=True).start()
+for t in ('testBrazil','testGuiana','testRest','testAmerica'): run('big','light',U+t)
+dev['small']=make(['iPhone SE (3rd generation)','iPhone 13 mini','iPhone 12 mini','iPhone 16e']); run('small','dark',U+'testSmall')

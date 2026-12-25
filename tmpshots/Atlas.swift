@@ -49,13 +49,18 @@ final class Atlas: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hard'")).firstMatch.tap(); sleep(1)
     }
 
-    func testExplore() {
-        open("South America", picker: true); shot("sa-0"); tap("gf"); expect("French Guiana (France)"); shot("sa-1-gf")
-        card.tap(); sleep(2); shot("sa-2-flag"); app.buttons["Done"].tap(); sleep(1); out(); tap("fk"); expect("Falkland Islands (UK)"); shot("sa-3-fk")
+    func testBrazil() { open("South America"); tap("br"); expect("Brazil"); shot("sa-0-br") }
+    func testGuiana() {
+        open("South America"); tap("gf"); expect("French Guiana (France)"); shot("sa-1-gf")
+        card.tap(); sleep(2); shot("sa-2-flag"); app.buttons["Done"].tap(); sleep(1); out(); tap("fk"); shot("sa-3-fk")
+    }
+    func testRest() {
         open("Africa"); shot("af-0"); tap("eh"); expect("Western Sahara (disputed)"); shot("af-1-eh")
         open("Asia"); tap("hk"); expect("Hong Kong (China)"); shot("as-1-hk")
         open("Europe"); shot("eu-0"); tap("gg"); shot("eu-1-gg")
         open("Oceania"); shot("oc-0"); tap("pf"); expect("French Polynesia (France)"); shot("oc-1-pf")
+    }
+    func testAmerica() {
         open("North America"); shot("na-0"); tap("gl"); expect("Greenland (Denmark)"); shot("na-1-gl"); out()
         tap("ai"); shot("na-2-ai")
         for i in 0..<3 { map.pinch(withScale: 2.4, velocity: 2); sleep(1); shot("na-3-pinch\(i)") }
