@@ -20,7 +20,6 @@ final class Atlas: XCTestCase {
         world = Self.maps[continent]!
         app.launchEnvironment["DEMO"] = demo
         app.launchEnvironment["DEMO_SLOW"] = "\(slow)"
-        app.launchArguments = ["-showsCountryNames", "YES"]
         app.launch()
         app.buttons["Map"].tap()
         app.buttons[level].tap()
@@ -103,6 +102,17 @@ final class Atlas: XCTestCase {
         sleep(1); shot("summary")
         app.buttons["Explore the map"].tap(); sleep(1)
         XCTAssertTrue(app.buttons["playButton"].exists); shot("summary-explore")
+    }
+
+    /// Without a launch argument for the setting, which would win over what the button saves.
+    func testNames() {
+        let names = app.descendants(matching: .any)["namesButton"].firstMatch
+        open("Europe"); shot("n0-on")
+        names.tap(); sleep(1); shot("n1-off")
+        tap("ro"); wait(); expect("Romania"); shot("n2-off-romania"); out()
+        app.buttons["Easy"].tap(); sleep(1); shot("n3-off-easy")
+        open("Asia"); shot("n4-off-after-relaunch")
+        names.tap(); sleep(1); shot("n5-on")
     }
 
     func testClip() {
