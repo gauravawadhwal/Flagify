@@ -37,7 +37,8 @@ final class ContinentMapTests: XCTestCase {
             for (code, shape) in map.shapes {
                 XCTAssertFalse(shape.path.isEmpty, "\(code) has no outline")
                 XCTAssertTrue(frame.contains(shape.dot), "\(code) is off the map")
-                if shape.isSpeck {
+                XCTAssertTrue(frame.insetBy(dx: -1, dy: -1).contains(shape.focus), "\(code)'s focus is off the map")
+                if shape.size < 120 {
                     XCTAssertNotNil(shape.halo, "\(code) is a speck with nothing marking it")
                     XCTAssertNotNil(shape.closeUp, "\(code) is a speck without a close-up")
                 }
@@ -51,7 +52,7 @@ final class ContinentMapTests: XCTestCase {
     func testDotsAreInsideTheirCountries() {
         // Specks are only a few units across, so rounding can push their dot outside.
         for map in maps.values {
-            for (code, shape) in map.shapes where !shape.isSpeck {
+            for (code, shape) in map.shapes where shape.size >= 120 {
                 // Half a unit off the grid that every outline point is on: CGPath can get the
                 // answer wrong when the point is exactly level with a corner.
                 let point = CGPoint(x: shape.dot.x + 0.5, y: shape.dot.y + 0.5)
@@ -104,6 +105,79 @@ final class ContinentMapTests: XCTestCase {
         assertEqual(far.center, CGPoint(x: 7_500, y: 2_000))
     }
 
+    // MARK: - Moving to a country
+
+    /// Roughly the map's size on an iPhone, an iPhone with the keyboard up, and an iPad.
+    private let views = [CGSize(width: 361, height: 380), CGSize(width: 361, height: 200), CGSize(width: 780, height: 700)]
+
+    func testEveryCountryIsFramedWithItsNeighbours() {
+        for view in views {
+            for map in maps.values {
+                for (code, shape) in map.shapes {
+                    let camera = MapCamera(framing: shape, on: map, in: view)
+                    let visible = camera.visibleRect(in: view)
+                    XCTAssertTrue(visible.insetBy(dx: -1, dy: -1).contains(shape.focus), "\(code) is cut off")
+                    XCTAssertLessThanOrEqual(camera.zoom, MapCamera.maxFramingZoom, code)
+                    let others = map.shapes.filter { $0.key != code && visible.contains($0.value.dot) }
+                    XCTAssertGreaterThanOrEqual(others.count, 3, "\(code) has nothing around it")
+                    // Big enough to see, or ringed.
+                    let isMarked = shape.halo != nil || shape.size * camera.scale(in: view) >= 12
+                    XCTAssertTrue(isMarked, "\(code) is hard to see")
+                }
+            }
+        }
+    }
+
+    func testSmallCountriesAreFramedCloserThanLargeOnes() {
+        let europe = maps[.europe]!, view = views[0]
+        func zoom(_ code: String) -> CGFloat {
+            MapCamera(framing: europe.shapes[code]!, on: europe, in: view).zoom
+        }
+        XCTAssertEqual(zoom("ru"), 1)
+        XCTAssertGreaterThan(zoom("de"), 1)
+        XCTAssertGreaterThan(zoom("si"), zoom("de"))
+    }
+
+    func testFlightStartsAndEndsWhereItShould() {
+        let from = MapCamera(mapSize: mapSize)
+        let to = MapCamera(mapSize: mapSize, zoom: 4, center: CGPoint(x: 3_000, y: 2_000))
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let flight = MapFlight(from: from, to: to, start: start)
+        XCTAssertEqual(flight.camera(at: start.addingTimeInterval(-1)), from, "it waits for its start")
+        XCTAssertEqual(flight.camera(at: start), from)
+        XCTAssertEqual(flight.camera(at: flight.end), to)
+        XCTAssertEqual(flight.camera(at: flight.end.addingTimeInterval(1)), to)
+
+        let zooms = stride(from: 0, through: 1, by: 0.05).map {
+            flight.camera(at: start.addingTimeInterval(flight.duration * $0)).zoom
+        }
+        XCTAssertEqual(zooms, zooms.sorted(), "it shouldn't pull back when it starts from the whole map")
+    }
+
+    func testLongFlightsPullBackAndShortOnesDoNot() {
+        func lowestZoom(to center: CGPoint) -> CGFloat {
+            let from = MapCamera(mapSize: mapSize, zoom: 4, center: CGPoint(x: 2_000, y: 2_000))
+            let flight = MapFlight(from: from, to: MapCamera(mapSize: mapSize, zoom: 4, center: center), start: .now)
+            return stride(from: 0, through: 1, by: 0.05).map {
+                flight.camera(at: flight.start.addingTimeInterval(flight.duration * $0)).zoom
+            }.min()!
+        }
+        XCTAssertLessThan(lowestZoom(to: CGPoint(x: 8_000, y: 6_000)), 2)
+        XCTAssertEqual(lowestZoom(to: CGPoint(x: 2_500, y: 2_200)), 4, accuracy: 0.001)
+    }
+
+    func testCloseUpOnlyHelpsTheSmallestCountriesOnceFramed() {
+        let europe = maps[.europe]!, view = views[0]
+        func hasCloseUp(_ code: String, _ camera: MapCamera) -> Bool {
+            ContinentMapView.closeUp(for: europe.shapes[code]!, camera: camera, in: view) != nil
+        }
+        for code in ["va", "mc", "sm", "ad", "mt"] {
+            XCTAssertTrue(hasCloseUp(code, MapCamera(framing: europe.shapes[code]!, on: europe, in: view)), code)
+        }
+        XCTAssertFalse(hasCloseUp("me", MapCamera(framing: europe.shapes["me"]!, on: europe, in: view)))
+        XCTAssertTrue(hasCloseUp("me", MapCamera(mapSize: europe.size)))
+    }
+
     // MARK: - Glow
 
     func testPulseSpreadsAndFadesThenRepeats() {
@@ -136,6 +210,10 @@ final class ContinentMapTests: XCTestCase {
         XCTAssertFalse(frame.contains(CGPoint(x: 40, y: 40)))
         XCTAssertFalse(frame.contains(crowd[0]))
         XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
+        // The bottom right corner is the button's, even when it is the emptiest.
+        let crowded = [CGPoint(x: 40, y: 40), CGPoint(x: 40, y: 280), CGPoint(x: 300, y: 40)]
+        let other = ContinentMapView.closeUpFrame(in: size, target: CGPoint(x: 170, y: 160), dots: crowded)
+        XCTAssertFalse(other.contains(CGPoint(x: 300, y: 280)))
     }
 
     // MARK: - Helper

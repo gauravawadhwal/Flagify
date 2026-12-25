@@ -27,8 +27,9 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
 - 🎚️ Easy / Normal / Hard difficulty, shared across every mode (Hard leans toward
   obscure flags, and asks you to type the names on the map)
 - 🧭 Continent map game: green for right first time, yellow for right after a miss, and
-  missed countries come back until the map is full. Small countries get a zoomed-in
-  circle, and you can pinch or double-tap to zoom
+  missed countries come back until the map is full. The map moves to each country by
+  itself, and you can pinch, drag or double-tap to look around. The smallest countries
+  also get a zoomed-in circle
 - 🗺️ Map view of any country via MapKit
 - 📦 Real flag images from Wikimedia Commons, bundled for offline use
 - ✅ Unit-tested core logic (matcher, difficulty pools, map game, country data)
@@ -58,7 +59,7 @@ Flagify/
 │   │   └── GuessMatcher.swift     # Matching of spoken and typed guesses
 │   ├── Speech/SpeechRecognizer.swift  # Speech framework wrapper (protocol-based)
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
-│   │                              # MapQuizView, ContinentMapView, FlagDetailView
+│   │                              # MapQuizView, ContinentMapView, MapCamera, FlagDetailView
 │   ├── Resources/MapShapes.json   # Country outlines — generated, don't edit by hand
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests
