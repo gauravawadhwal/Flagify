@@ -1,6 +1,7 @@
 import Foundation
 
-/// A country with its flag emoji and an approximate map location (centroid).
+/// A country, or a territory in Map mode, with its flag emoji and an approximate map
+/// location (centroid).
 struct Country: Identifiable, Equatable, Hashable {
     var id: String { name }
     let name: String
@@ -8,6 +9,8 @@ struct Country: Identifiable, Equatable, Hashable {
     let code: String          // ISO 3166-1 alpha-2, also the flag image asset name
     let latitude: Double
     let longitude: Double
+    /// Set for places that aren't countries of their own.
+    var territory: Territory? = nil
 }
 
 extension Country {

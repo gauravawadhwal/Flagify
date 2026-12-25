@@ -11,8 +11,8 @@ enum Continent: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The continent each country is on in Map mode. Reads only the country codes, which is
-    /// much lighter than `ContinentMap.loadAll()`, and only once.
+    /// The continent each country and territory is on in Map mode. Reads only the codes,
+    /// which is much lighter than `ContinentMap.loadAll()`, and only once.
     static let byCountryCode: [String: Continent] = {
         let file = ContinentMap.readFile(as: [String: CountryCodes].self)
         var continents: [String: Continent] = [:]
@@ -37,16 +37,24 @@ struct ContinentMap {
 
     let continent: Continent
     let size: CGSize
-    /// Land that isn't part of this continent's game: neighbours and territories.
+    /// Land that isn't part of this continent's game: neighbours, and places where nobody
+    /// lives permanently.
     let land: [Land]
-    /// Outlines keyed by country code.
+    /// Outlines keyed by the code of the country or territory.
     let shapes: [String: Shape]
-    /// The countries on this map, in alphabetical order.
-    let countries: [Country]
-    /// The countries that touch each country, or surround it, keyed by country code.
+    /// The countries and territories on this map, in alphabetical order.
+    let places: [Country]
+    /// The places that touch each place, or surround it, keyed by code.
     let neighbours: [String: Set<String>]
-    /// Which of `tintCount` colours each country has in the atlas. Neighbours never share one.
+    /// Which of `tintCount` colours each place has in the atlas. Neighbours never share one.
     let tints: [String: Int]
+
+    var countryCount: Int { places.count - territoryCount }
+    var territoryCount: Int { places.filter(\.isTerritory).count }
+
+    /// How far a pinch can go. The islands of the Caribbean are so small and close together
+    /// that telling them apart takes far more than it does elsewhere.
+    var maxZoom: CGFloat { continent == .northAmerica ? 40 : 8 }
 
     /// One piece of land, with its bounds so that drawing can skip it when it's out of view.
     struct Land {
@@ -125,7 +133,8 @@ extension ContinentMap {
                 }
             )
         }
-        countries = Country.all.filter { file.countries[$0.code] != nil }
+        places = Country.allPlaces.filter { file.countries[$0.code] != nil }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         neighbours = Self.findNeighbours(in: shapes, outlines: file.countries.mapValues(\.rings))
         tints = Self.pickTints(for: neighbours)
     }
@@ -250,13 +259,13 @@ extension ContinentMap.Shape {
 }
 
 extension ContinentMap {
-    /// The country a finger at `point` means, or nil for open sea and land outside this
-    /// continent.
+    /// The country or territory a finger at `point` means, or nil for open sea and land
+    /// outside this continent.
     /// - Parameter scale: Points on screen per map unit. Small countries are easier to hit
     ///   than they look.
     func country(at point: CGPoint, scale: CGFloat) -> Country? {
         guard scale > 0, let code = self.code(at: point, scale: scale) else { return nil }
-        return countries.first { $0.code == code }
+        return places.first { $0.code == code }
     }
 
     private func code(at point: CGPoint, scale: CGFloat) -> String? {

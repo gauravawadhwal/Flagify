@@ -3,8 +3,6 @@ import SwiftUI
 /// Which part of a continent's map is on screen. Kept apart from the view so the
 /// arithmetic can be tested.
 struct MapCamera: Equatable {
-    /// How far a pinch can go.
-    static let maxZoom: CGFloat = 8
     /// How far the map goes by itself. Lower, to leave the neighbours in view.
     static let maxFramingZoom: CGFloat = 3
 
@@ -13,17 +11,25 @@ struct MapCamera: Equatable {
     /// The map point in the middle of the view.
     private(set) var center: CGPoint
     private(set) var mapSize: CGSize
+    /// How far a pinch can go.
+    private(set) var maxZoom: CGFloat
 
     /// The whole continent.
-    init(mapSize: CGSize) {
+    init(_ map: ContinentMap) {
+        self.init(mapSize: map.size, maxZoom: map.maxZoom)
+    }
+
+    init(mapSize: CGSize, maxZoom: CGFloat) {
         self.mapSize = mapSize
+        self.maxZoom = maxZoom
         center = CGPoint(x: mapSize.width / 2, y: mapSize.height / 2)
     }
 
     /// As close to this as the edges of the map allow.
-    init(mapSize: CGSize, zoom: CGFloat, center: CGPoint) {
+    init(mapSize: CGSize, maxZoom: CGFloat, zoom: CGFloat, center: CGPoint) {
         self.mapSize = mapSize
-        self.zoom = min(max(zoom, 1), Self.maxZoom)
+        self.maxZoom = maxZoom
+        self.zoom = min(max(zoom, 1), maxZoom)
         self.center = center
         self = clamped()
     }
@@ -32,19 +38,20 @@ struct MapCamera: Equatable {
     /// takes up less than a third of the view, and a few others stay in sight. Large
     /// countries keep the whole continent.
     init(framing shape: ContinentMap.Shape, on map: ContinentMap, in view: CGSize) {
-        let whole = MapCamera(mapSize: map.size)
+        let whole = MapCamera(map)
         let scale = whole.scale(in: view)
         self = whole
         guard scale > 0 else { return }
 
         let focus = shape.focus
         let fit = min(view.width / max(focus.width, 1), view.height / max(focus.height, 1)) / scale
-        var closest = MapCamera(mapSize: map.size, zoom: min(fit * 0.3, Self.maxFramingZoom),
+        var closest = MapCamera(mapSize: map.size, maxZoom: map.maxZoom,
+                                zoom: min(fit * 0.3, Self.maxFramingZoom),
                                 center: CGPoint(x: focus.midX, y: focus.midY))
         // Islands too small to recognise don't help anyone find their way.
         let landmarks = map.shapes.values.filter { $0.size >= 80 && $0.dot != shape.dot }.map(\.dot)
         while closest.zoom > 1, landmarks.filter(closest.visibleRect(in: view).contains).count < 3 {
-            closest = MapCamera(mapSize: map.size, zoom: closest.zoom * 0.94,
+            closest = MapCamera(mapSize: map.size, maxZoom: map.maxZoom, zoom: closest.zoom * 0.94,
                                 center: CGPoint(x: focus.midX, y: focus.midY))
         }
         // A slight zoom only cuts off the edges of the continent.
@@ -55,11 +62,11 @@ struct MapCamera: Equatable {
     /// backing away from someone who has already zoomed in further.
     func moved(to shape: ContinentMap.Shape, on map: ContinentMap, in view: CGSize) -> MapCamera {
         let framed = MapCamera(framing: shape, on: map, in: view)
-        let whole = MapCamera(mapSize: map.size).scale(in: view)
+        let whole = MapCamera(map).scale(in: view)
         guard zoom > framed.zoom, whole > 0 else { return framed }
         // The country itself still has to fit.
         let fit = min(view.width / max(shape.focus.width, 1), view.height / max(shape.focus.height, 1)) / whole
-        return MapCamera(mapSize: map.size, zoom: max(framed.zoom, min(zoom, fit * 0.8)),
+        return MapCamera(mapSize: map.size, maxZoom: map.maxZoom, zoom: max(framed.zoom, min(zoom, fit * 0.8)),
                          center: CGPoint(x: shape.focus.midX, y: shape.focus.midY))
     }
 
@@ -89,7 +96,7 @@ struct MapCamera: Equatable {
     /// Zooms by `factor`, keeping whatever is under `anchor` (a view point) in place.
     func zoomed(by factor: CGFloat, around anchor: CGPoint, in view: CGSize) -> MapCamera {
         var camera = self
-        camera.zoom = min(max(zoom * factor, 1), Self.maxZoom)
+        camera.zoom = min(max(zoom * factor, 1), maxZoom)
         let fixed = anchor.applying(transform(in: view).inverted())
         let scale = camera.scale(in: view)
         camera.center = CGPoint(
@@ -149,6 +156,7 @@ struct MapFlight: Equatable {
         let span = start + (end - start) * progress + pullBack * pow(sin(.pi * progress), 2)
         return MapCamera(
             mapSize: to.mapSize,
+            maxZoom: to.maxZoom,
             zoom: 1 / span,
             center: CGPoint(x: from.center.x + (to.center.x - from.center.x) * progress,
                             y: from.center.y + (to.center.y - from.center.y) * progress)

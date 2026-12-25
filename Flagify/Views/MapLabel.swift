@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// A country's name on the map: where it goes, and how far to zoom in before it shows.
+/// The name of a country or territory on the map: where it goes, and how far to zoom in before it shows.
 ///
 /// The text keeps its size while the map grows, so two names that overlap come apart at
 /// some scale. Working that scale out once per map means that names appear one by one
@@ -39,13 +39,13 @@ extension MapLabel {
     static func place(on map: ContinentMap, wholeScale: CGFloat,
                       measure: ([String]) -> CGSize) -> [String: MapLabel] {
         guard wholeScale > 0 else { return [:] }
-        let sorted = map.countries.compactMap { country in
+        let sorted = map.places.compactMap { country in
             map.shapes[country.code].map { (country: country, shape: $0) }
         }.sorted { ($1.shape.size, $0.country.code) < ($0.shape.size, $1.country.code) }
 
         var placed: [String: MapLabel] = [:]
         for (country, shape) in sorted {
-            let lines = wrapped(country.name)
+            let lines = wrapped(country.fullName)
             let isIsland = map.neighbours[country.code]?.isEmpty ?? true
             let otherDots = map.shapes.filter { $0.key != country.code }.map {
                 MapLabel(lines: [], anchor: $0.value.dot, offset: .zero, size: CGSize(width: 5, height: 5))
