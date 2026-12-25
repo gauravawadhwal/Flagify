@@ -16,7 +16,7 @@ struct FlagCard: View {
             .scaledToFit()
             .padding(18)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 120, idealHeight: 120, maxHeight: 240)
+            .frame(minHeight: 100, idealHeight: 100, maxHeight: 240)
             .background(.thinMaterial, in: Self.shape)
             .overlay(Self.shape.strokeBorder(border, lineWidth: borderWidth))
             .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
@@ -53,6 +53,7 @@ struct FitOrScroll<Content: View>: View {
             content
             ScrollView { content }
                 .scrollIndicators(.hidden)
+                .scrollClipDisabled()  // Or the flag card's shadow is cut off at the sides.
         }
     }
 }
