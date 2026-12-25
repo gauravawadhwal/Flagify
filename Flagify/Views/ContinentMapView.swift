@@ -86,7 +86,7 @@ struct ContinentMapView: View {
                 ? "Map of \(map.continent.rawValue)"
                 : "Map of \(map.continent.rawValue) with one country lit up")
             .accessibilityIdentifier("continentMap")
-            .overlay(alignment: .bottomTrailing) { viewButton(in: size) }
+            .overlay(alignment: .bottomTrailing) { viewButton(settled: settled, in: size) }
             .onAppear {
                 // A moment on the whole continent first, to show where the country is.
                 follow(in: size, after: 0.5)
@@ -198,8 +198,10 @@ struct ContinentMapView: View {
 
     /// Out to the whole continent, or back to the country.
     @ViewBuilder
-    private func viewButton(in size: CGSize) -> some View {
-        if target != nil, !isFollowing || home(in: size).zoom > 1 {
+    private func viewButton(settled: MapCamera, in size: CGSize) -> some View {
+        // For a large country they are the same, so there is nowhere to go.
+        let home = self.home(in: size)
+        if target != nil, home.zoom > 1 || settled != home {
             Button {
                 if isFollowing {
                     isFollowing = false
