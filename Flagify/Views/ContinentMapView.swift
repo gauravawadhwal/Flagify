@@ -420,8 +420,11 @@ struct ContinentMapView: View {
         for (code, label) in labels where code != target?.code && label.minScale <= scale * 1.001 {
             let frame = label.frame(transform)
             guard frame.intersects(view), !frame.intersects(targetFrame) else { continue }
-            // Names fade in as they get their room.
-            let opacity = label.minScale <= wholeScale * 1.001 ? 1 : min(Double(scale / label.minScale - 1) / 0.06, 1)
+            // Names that aren't there from the start fade in as they get their room, and are
+            // fully there once the map stops.
+            let ramp = min(settled.scale(in: size) / label.minScale - 1, 0.06)
+            let isFading = ramp > 0.001 && label.minScale > wholeScale * 1.001
+            let opacity = isFading ? min(Double((scale / label.minScale - 1) / ramp), 1) : 1
             labelStyle.draw(label, at: label.center(transform), opacity: opacity, in: context)
         }
     }
