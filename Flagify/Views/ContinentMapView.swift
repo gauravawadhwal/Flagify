@@ -60,6 +60,8 @@ struct ContinentMapView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @State private var camera: MapCamera
     /// The move in progress, if the map is moving by itself.
     @State private var flight: MapFlight?
@@ -70,8 +72,8 @@ struct ContinentMapView: View {
     @State private var isMoveStale = false
     /// Resets itself when a gesture ends or is interrupted.
     @GestureState private var isGesturing = false
-    /// Where the names go in the atlas, worked out once per size of the view.
-    @State private var labels: [String: MapLabel] = [:]
+    /// The names in the atlas, prepared once per size of the view.
+    @State private var names: [String: Name] = [:]
     @State private var labelStyle = MapLabelStyle()
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
@@ -93,9 +95,9 @@ struct ContinentMapView: View {
             let size = proxy.size
             let settled = flight?.to ?? liveCamera(in: size)
             // Read here, because a Canvas doesn't notice when they change.
-            let labels = labels
+            let names = names
             TimelineView(.animation(paused: flight == nil)) { timeline in
-                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, labels: labels,
+                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, names: names,
                        size: size)
             }
             .contentShape(Rectangle())
@@ -117,7 +119,8 @@ struct ContinentMapView: View {
                 // Tapping the sea in the atlas only puts the light out.
                 if atlas == nil || target != nil { follow(in: size) }
             }
-            .onChange(of: LabelSpace(size: size, typeSize: typeSize), initial: true) { placeLabels(in: size) }
+            .onChange(of: LabelLook(size: size, typeSize: typeSize, colorScheme: colorScheme, displayScale: displayScale),
+                      initial: true) { placeLabels(in: size) }
             .onChange(of: size) { refit(in: size) }
             .onChange(of: isGesturing) {
                 guard !isGesturing else { return }
@@ -154,7 +157,7 @@ struct ContinentMapView: View {
     /// Separate layers, so the glow can move without redrawing the continent.
     /// - Parameter settled: Where the map will be once it stops moving. Decides how the
     ///   target is marked, so that doesn't change on the way.
-    private func layers(camera: MapCamera, settled: MapCamera, labels: [String: MapLabel],
+    private func layers(camera: MapCamera, settled: MapCamera, names: [String: Name],
                         size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let targetShape = target.flatMap { map.shapes[$0.code] }
@@ -177,7 +180,7 @@ struct ContinentMapView: View {
             }
             if atlas != nil {
                 Canvas { context, _ in
-                    drawNames(labels, in: context, camera: camera, settled: settled, size: size)
+                    drawNames(names, in: context, camera: camera, settled: settled, size: size)
                 }
             }
             if let target, let shape = targetShape {
@@ -372,20 +375,30 @@ struct ContinentMapView: View {
 
     // MARK: - Names
 
-    /// What the names' places depend on.
-    private struct LabelSpace: Equatable {
+    private struct Name {
+        let label: MapLabel
+        let picture: MapLabelStyle.Picture
+    }
+
+    /// What the names' places and pictures depend on.
+    private struct LabelLook: Equatable {
         let size: CGSize
         let typeSize: DynamicTypeSize
+        let colorScheme: ColorScheme
+        let displayScale: CGFloat
     }
 
     private func placeLabels(in size: CGSize) {
         guard atlas != nil else { return }
-        labelStyle = MapLabelStyle()
-        labels = MapLabel.place(on: map, wholeScale: MapCamera(mapSize: map.size).scale(in: size),
-                                measure: labelStyle.measure)
+        let style = MapLabelStyle()
+        labelStyle = style
+        names = MapLabel.place(on: map, wholeScale: MapCamera(mapSize: map.size).scale(in: size),
+                               measure: style.measure).mapValues {
+            Name(label: $0, picture: style.picture(of: $0, colorScheme: colorScheme, displayScale: displayScale))
+        }
     }
 
-    private func drawNames(_ labels: [String: MapLabel], in context: GraphicsContext, camera: MapCamera,
+    private func drawNames(_ names: [String: Name], in context: GraphicsContext, camera: MapCamera,
                            settled: MapCamera, size: CGSize) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
@@ -394,7 +407,7 @@ struct ContinentMapView: View {
 
         // The target's name always shows, and others make way for it.
         var targetFrame = CGRect.null
-        if let target, let label = labels[target.code], let shape = map.shapes[target.code] {
+        if let target, let label = names[target.code]?.label, let shape = map.shapes[target.code] {
             var center = label.center(transform)
             var isOnTop = label.offset == .zero
             if isOnTop, shape.size * scale < label.size.width {
@@ -417,7 +430,8 @@ struct ContinentMapView: View {
             }
         }
         guard atlas?.showsNames == true else { return }
-        for (code, label) in labels where code != target?.code && label.minScale <= scale * 1.001 {
+        for (code, name) in names where code != target?.code && name.label.minScale <= scale * 1.001 {
+            let label = name.label
             let frame = label.frame(transform)
             guard frame.intersects(view), !frame.intersects(targetFrame) else { continue }
             // Names that aren't there from the start fade in as they get their room, and are
@@ -425,7 +439,7 @@ struct ContinentMapView: View {
             let ramp = min(settled.scale(in: size) / label.minScale - 1, 0.06)
             let isFading = ramp > 0.001 && label.minScale > wholeScale * 1.001
             let opacity = isFading ? min(Double((scale / label.minScale - 1) / ramp), 1) : 1
-            labelStyle.draw(label, at: label.center(transform), opacity: opacity, in: context)
+            name.picture.draw(at: label.center(transform), opacity: opacity, in: context)
         }
     }
 
@@ -575,7 +589,7 @@ enum MapColors {
     static let border = Color(.systemGray)
     static let highlight = Color(.systemIndigo)
     /// Drawn around names, to lift them off the map.
-    static let nameEdge = Color(.systemBackground).opacity(0.85)
+    static let nameEdge = UIColor { UIColor.systemBackground.resolvedColor(with: $0).withAlphaComponent(0.85) }
     /// The countries in the atlas: pale enough for the names and the lit-up country to
     /// stand out. As many as `ContinentMap.tintCount`.
     static let tints = [

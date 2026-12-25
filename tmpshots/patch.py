@@ -13,8 +13,8 @@ p='Flagify/Views/ContinentMapView.swift'
 sub(p,'Canvas { context, _ in drawContinent(in: context, camera: camera, size: size) }','''Canvas { context, _ in
                 let t = CACurrentMediaTime(); drawContinent(in: context, camera: camera, size: size)
                 perf("COUNT land %.2f %.1f", (CACurrentMediaTime() - t) * 1000, camera.zoom) }''')
-sub(p,'''                    drawNames(labels, in: context, camera: camera, settled: settled, size: size)
-''','''                    let t = CACurrentMediaTime(); drawNames(labels, in: context, camera: camera, settled: settled, size: size)
+sub(p,'''                    drawNames(names, in: context, camera: camera, settled: settled, size: size)
+''','''                    let t = CACurrentMediaTime(); drawNames(names, in: context, camera: camera, settled: settled, size: size)
                     perf("COUNT names %.2f %.1f", (CACurrentMediaTime() - t) * 1000, camera.zoom)
 ''')
 sub('project.yml','        - FlagifyTests\n','        - FlagifyTests\n        - FlagifyUITests\n')

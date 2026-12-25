@@ -155,20 +155,62 @@ struct MapLabelStyle {
         return CGSize(width: ceil(widths.max() ?? 0) + 4, height: ceil(lineHeight * CGFloat(lines.count)))
     }
 
-    /// Draws a name with an edge in the background's colour, so borders don't run into it.
-    func draw(_ label: MapLabel, at center: CGPoint, opacity: Double = 1, color: Color = .primary,
-              edge: Color = MapColors.nameEdge, in context: GraphicsContext) {
-        var context = context
-        context.opacity = opacity
+    /// Where to draw the text first in another colour, to give it an edge. Without one,
+    /// borders would run into it.
+    private static let edges = [
+        CGPoint(x: -0.8, y: -0.8), CGPoint(x: 0.8, y: -0.8), CGPoint(x: -0.8, y: 0.8), CGPoint(x: 0.8, y: 0.8)
+    ]
+
+    /// Draws a name straight onto the map.
+    func draw(_ label: MapLabel, at center: CGPoint, color: Color = .primary, edge: Color = Color(MapColors.nameEdge),
+              in context: GraphicsContext) {
         let top = center.y - lineHeight * CGFloat(label.lines.count - 1) / 2
         for (index, line) in label.lines.enumerated() {
             let point = CGPoint(x: center.x, y: top + lineHeight * CGFloat(index))
             let outline = context.resolve(Text(line).font(font).foregroundColor(edge))
-            let corners: [(CGFloat, CGFloat)] = [(-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8), (0.8, 0.8)]
-            for (x, y) in corners {
-                context.draw(outline, at: CGPoint(x: point.x + x, y: point.y + y))
+            for shift in Self.edges {
+                context.draw(outline, at: CGPoint(x: point.x + shift.x, y: point.y + shift.y))
             }
             context.draw(context.resolve(Text(line).font(font).foregroundColor(color)), at: point)
+        }
+    }
+
+    /// The same as a picture. Moving dozens of pictures is far less work than laying out
+    /// their text for every frame.
+    func picture(of label: MapLabel, colorScheme: ColorScheme, displayScale: CGFloat) -> Picture {
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        let color = UIColor.label.resolvedColor(with: traits)
+        let edge = MapColors.nameEdge.resolvedColor(with: traits)
+        let size = CGSize(width: label.size.width + 2, height: label.size.height + 2)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = displayScale
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            for (index, line) in label.lines.enumerated() {
+                let text = line as NSString
+                let width = text.size(withAttributes: [.font: uiFont]).width
+                let origin = CGPoint(x: (size.width - width) / 2, y: 1 + lineHeight * CGFloat(index))
+                for shift in Self.edges {
+                    text.draw(at: CGPoint(x: origin.x + shift.x, y: origin.y + shift.y),
+                              withAttributes: [.font: uiFont, .foregroundColor: edge])
+                }
+                text.draw(at: origin, withAttributes: [.font: uiFont, .foregroundColor: color])
+            }
+        }
+        return Picture(image: Image(uiImage: image), size: size, displayScale: displayScale)
+    }
+
+    struct Picture {
+        let image: Image
+        let size: CGSize
+        let displayScale: CGFloat
+
+        func draw(at center: CGPoint, opacity: Double, in context: GraphicsContext) {
+            var context = context
+            context.opacity = opacity
+            // On whole pixels, or the text would blur.
+            let x = ((center.x - size.width / 2) * displayScale).rounded() / displayScale
+            let y = ((center.y - size.height / 2) * displayScale).rounded() / displayScale
+            context.draw(image, in: CGRect(origin: CGPoint(x: x, y: y), size: size))
         }
     }
 }

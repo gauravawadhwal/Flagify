@@ -48,4 +48,15 @@ def run(size,look,*only,video=False):
     print(id,'done',flush=True)
 U='FlagifyUITests/Atlas/'
 
-run('big','light',U+'testNames')
+run('big','dark',U+'testShort'); run('big','light',U+'testNames')
+o=open(sh('xcrun','simctl','get_app_container',dev['big'],'com.glabs.Flagify','data').stdout.strip()+'/tmp/perf.txt').read()
+for k in ('land','names'):
+    v=sorted((float(a),float(z)) for a,z in re.findall(r'COUNT '+k+r' ([\d.]+) ([\d.]+)',o))
+    if v: print('PERF',k,len(v),'median',v[len(v)//2],'p95',v[int(len(v)*.95)],'max',v[-1])
+run('big','light',U+'testClip',video=True)
+run('small','light',U+'testShort',U+'testSummary')
+run('big','light',U+'testTour')
+o=open(sh('xcrun','simctl','get_app_container',dev['big'],'com.glabs.Flagify','data').stdout.strip()+'/tmp/perf.txt').read()
+for k in ('land','names'):
+    v=sorted((float(a),float(z)) for a,z in re.findall(r'COUNT '+k+r' ([\d.]+) ([\d.]+)',o))
+    if v: print('PERF',k,len(v),'median',v[len(v)//2],'p95',v[int(len(v)*.95)],'max',v[-1])
