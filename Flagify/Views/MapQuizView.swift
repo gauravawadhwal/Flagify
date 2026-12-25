@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Map mode: choose a continent, look around on it, then name each country and territory as
-/// it lights up.
+/// it lights up, or its capital.
 /// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct MapQuizView: View {
     let model: MapQuizModel
@@ -9,6 +9,7 @@ struct MapQuizView: View {
     let isActive: Bool
     @Binding var difficulty: Difficulty
 
+    @AppStorage("mapSubject") private var subject: MapSubject = .countries
     @State private var maps: [Continent: ContinentMap] = [:]
     /// Keeps the continent open behind the quiz, to come back to.
     @State private var explore = MapExploreModel()
@@ -26,8 +27,9 @@ struct MapQuizView: View {
             } else if let map = explore.map {
                 MapExploreView(
                     map: map, model: explore,
-                    quizPool: Country.mapPool(from: map.places, difficulty: model.difficulty), isActive: isActive, difficulty: $difficulty,
-                    play: { withAnimation(.snappy) { model.start(map) } },
+                    quizPool: MapQuizModel.pool(on: map, about: subject, difficulty: model.difficulty),
+                    isActive: isActive, difficulty: $difficulty, subject: $subject,
+                    play: { withAnimation(.snappy) { model.start(map, about: subject) } },
                     close: { withAnimation(.snappy) { explore.close() } }
                 )
             } else {
@@ -51,7 +53,7 @@ struct MapQuizView: View {
         .task(id: model.wasCorrect) {
             // Right answers move on by themselves; after a miss there is a name to read first.
             guard model.wasCorrect == true else { return }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(capitalRemark == nil ? 1 : 2.5))
             if !Task.isCancelled { advance() }
         }
         .onChange(of: isActive) { if !isActive { isFieldFocused = false } }
@@ -88,7 +90,7 @@ struct MapQuizView: View {
         VStack(alignment: .leading, spacing: 14) {
             GameHeader(
                 title: "Pick a continent", subtitle: "Look around, then name every place",
-                difficulty: $difficulty, caption: \.mapCaption
+                difficulty: $difficulty, caption: { $0.caption(for: subject) }
             )
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                 ForEach(Continent.allCases) { continent in
@@ -145,7 +147,8 @@ struct MapQuizView: View {
             ContinentMapView(
                 map: map, pool: Set(model.pool.map(\.code)), marks: model.marks,
                 target: model.target, questionNumber: model.questionNumber,
-                isAnswered: model.hasAnswered, isActive: isActive
+                isAnswered: model.hasAnswered, isActive: isActive,
+                capitals: CapitalMarks(showsTarget: model.subject == .capitals && model.hasAnswered)
             )
             // Tapping the map puts the keyboard away.
             .simultaneousGesture(TapGesture().onEnded { isFieldFocused = false })
@@ -153,7 +156,7 @@ struct MapQuizView: View {
             if model.isTyped {
                 typedAnswer
             } else {
-                choices
+                if model.subject == .capitals { cityChoices } else { choices }
                 nextButton
                     .opacity(model.wasCorrect == false ? 1 : 0)
                     .disabled(model.wasCorrect != false)
@@ -170,7 +173,7 @@ struct MapQuizView: View {
                     withAnimation(.snappy) { model.leave() }
                 }
                 Spacer()
-                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+                DifficultyButton(difficulty: $difficulty, caption: { $0.caption(for: subject) })
             }
             HStack(spacing: 10) {
                 ProgressView(value: Double(model.filledCount), total: Double(max(model.pool.count, 1)))
@@ -184,7 +187,64 @@ struct MapQuizView: View {
         }
     }
 
+    @ViewBuilder
     private var prompt: some View {
+        if model.subject == .capitals { capitalPrompt } else { placePrompt }
+    }
+
+    private var capitalPrompt: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 10) {
+                if let flag = model.target?.flagImage {
+                    Image(decorative: flag)
+                        .resizable()
+                        .scaledToFit()
+                        .shadow(color: .black.opacity(0.35), radius: 1)  // An edge for white flags.
+                        .frame(maxWidth: 48, maxHeight: 28)
+                }
+                capitalQuestion
+                    .font(.headline)
+                    .accessibilityIdentifier("mapPrompt")
+            }
+            .frame(height: 30)
+            // Always there, so the map doesn't change size.
+            Text(capitalRemark ?? " ")
+                .font(.caption)
+                .foregroundStyle(Color.quietText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityHidden(capitalRemark == nil)
+                .accessibilityIdentifier("capitalRemark")
+        }
+    }
+
+    @ViewBuilder
+    private var capitalQuestion: some View {
+        if let target = model.target, let capital = target.capital {
+            switch model.wasCorrect {
+            case true?:
+                Text("\(capital.name). Correct!").foregroundStyle(.green)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            case false?:
+                Text("It's \(capital.name)")
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            case nil:
+                ViewThatFits(in: .horizontal) {
+                    Text("What's the capital of \(target.name)?").lineLimit(1)
+                    Text("Capital of \(target.name)?").lineLimit(1).minimumScaleFactor(0.6)
+                }
+            }
+        }
+    }
+
+    /// Something worth knowing about the answer, once it's there.
+    private var capitalRemark: String? {
+        guard model.subject == .capitals, model.hasAnswered, let capital = model.target?.capital else { return nil }
+        if model.pickedBigCity, let city = capital.bigCity { return "\(city) is a big city, but not the capital" }
+        return capital.note
+    }
+
+    private var placePrompt: some View {
         VStack(spacing: 2) {
             questionText
                 .font(.headline)
@@ -224,43 +284,50 @@ struct MapQuizView: View {
     }
 
     private var choices: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+        choiceGrid {
             ForEach(model.options) { country in
-                Button {
-                    withAnimation(.snappy) { model.choose(country) }
-                } label: {
-                    Text(country.fullName)
-                        .font(.body.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(choiceColor(country).opacity(0.18),
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .background(Color(.secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(choiceColor(country), lineWidth: 1.5)
-                        )
-                        .opacity(isDimmed(country) ? 0.5 : 1)
+                choice(country.fullName, isAnswer: country == model.target, isPicked: country == model.selected) {
+                    model.choose(country)
                 }
-                .buttonStyle(.plain)
-                .allowsHitTesting(!model.hasAnswered)
             }
         }
     }
 
-    private func choiceColor(_ country: Country) -> Color {
-        guard model.hasAnswered else { return .clear }
-        if country == model.target { return .green }
-        return country == model.selected ? .red : .clear
+    private var cityChoices: some View {
+        choiceGrid {
+            ForEach(model.cityOptions, id: \.self) { city in
+                choice(city, isAnswer: city == model.target?.capital?.name, isPicked: city == model.selectedCity) {
+                    model.choose(city: city)
+                }
+            }
+        }
     }
 
-    private func isDimmed(_ country: Country) -> Bool {
-        model.hasAnswered && country != model.target && country != model.selected
+    private func choiceGrid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10, content: content)
+    }
+
+    private func choice(_ title: String, isAnswer: Bool, isPicked: Bool, pick: @escaping () -> Void) -> some View {
+        let color: Color = !model.hasAnswered ? .clear : isAnswer ? .green : isPicked ? .red : .clear
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Button {
+            withAnimation(.snappy) { pick() }
+        } label: {
+            Text(title)
+                .font(.body.weight(.medium))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(color.opacity(0.18), in: shape)
+                .background(Color(.secondarySystemBackground), in: shape)
+                .overlay(shape.strokeBorder(color, lineWidth: 1.5))
+                .opacity(model.hasAnswered && !isAnswer && !isPicked ? 0.5 : 1)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!model.hasAnswered)
     }
 
     private var nextButton: some View {
@@ -276,7 +343,7 @@ struct MapQuizView: View {
 
     private var typedAnswer: some View {
         HStack(spacing: 10) {
-            TextField("Name", text: $text)
+            TextField(model.subject == .capitals ? "Capital" : "Name", text: $text)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.words)
@@ -317,6 +384,12 @@ struct MapQuizView: View {
 
     // MARK: - Finished
 
+    /// The flag with the name that was asked for.
+    private func answer(for country: Country) -> String {
+        guard model.subject == .capitals, let capital = country.capital else { return country.flagAndName }
+        return "\(country.flag) \(capital.name)"
+    }
+
     private func summary(_ map: ContinentMap) -> some View {
         VStack(spacing: 14) {
             VStack(spacing: 4) {
@@ -332,7 +405,7 @@ struct MapQuizView: View {
                         .font(.subheadline.bold())
                         .labelStyle(SwatchLabelStyle(color: MapColors.color(for: .later)))
                     ScrollView {
-                        Text(model.neededMoreTries.map(unbrokenName).joined(separator: "   "))
+                        Text(model.neededMoreTries.map { unbroken(answer(for: $0)) }.joined(separator: "   "))
                             .font(.subheadline)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -371,9 +444,9 @@ struct MapQuizView: View {
     }
 }
 
-/// Flag and name joined by non-breaking spaces, so a list only wraps between names.
-private func unbrokenName(_ country: Country) -> String {
-    country.flagAndName.replacingOccurrences(of: " ", with: "\u{00A0}")
+/// With non-breaking spaces, so a list only wraps between names.
+private func unbroken(_ name: String) -> String {
+    name.replacingOccurrences(of: " ", with: "\u{00A0}")
 }
 
 /// A coloured dot before the title, matching the colour on the map.

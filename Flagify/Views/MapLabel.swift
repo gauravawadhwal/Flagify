@@ -117,7 +117,7 @@ extension MapLabel {
     }
 
     /// The scale from which the name isn't cut off at the edge of the map.
-    private func scaleInside(_ map: CGSize) -> CGFloat {
+    func scaleInside(_ map: CGSize) -> CGFloat {
         let left = (size.width / 2 - offset.width) / max(anchor.x, 1)
         let right = (size.width / 2 + offset.width) / max(map.width - anchor.x, 1)
         let top = (size.height / 2 - offset.height) / max(anchor.y, 1)

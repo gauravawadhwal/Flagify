@@ -16,6 +16,8 @@ final class MapQuizModel {
     }
 
     private(set) var difficulty: Difficulty
+    /// Whether this round asks for the places themselves or for their capitals.
+    private(set) var subject: MapSubject = .countries
     /// The continent being played, or nil while choosing one.
     private(set) var map: ContinentMap?
     /// The countries and territories in this round.
@@ -28,6 +30,10 @@ final class MapQuizModel {
     private(set) var options: [Country] = []
     /// The option that was tapped, if any.
     private(set) var selected: Country?
+    /// In a round about capitals, the four cities to choose from instead of `options`.
+    private(set) var cityOptions: [String] = []
+    /// The city that was tapped, if any.
+    private(set) var selectedCity: String?
     /// nil until the current question is answered.
     private(set) var wasCorrect: Bool?
     private(set) var questionNumber = 0
@@ -37,6 +43,8 @@ final class MapQuizModel {
     var hasAnswered: Bool { wasCorrect != nil }
     var isFinished: Bool { map != nil && target == nil }
     var isTyped: Bool { difficulty == .hard }
+    /// Whether the well-known city that isn't the capital was picked.
+    var pickedBigCity: Bool { selectedCity != nil && selectedCity == target?.capital?.bigCity }
     /// Whether this round asks about territories as well as countries.
     var hasTerritories: Bool { pool.contains(where: \.isTerritory) }
     var filledCount: Int { marks.values.filter { $0 != .missed }.count }
@@ -50,9 +58,10 @@ final class MapQuizModel {
 
     // MARK: - Rounds
 
-    func start(_ map: ContinentMap) {
+    func start(_ map: ContinentMap, about subject: MapSubject = .countries) {
         self.map = map
-        pool = Country.mapPool(from: map.places, difficulty: difficulty)
+        self.subject = subject
+        pool = Self.pool(on: map, about: subject, difficulty: difficulty)
         marks = [:]
         queue = pool.shuffled()
         questionNumber = 0
@@ -60,7 +69,13 @@ final class MapQuizModel {
     }
 
     func playAgain() {
-        if let map { start(map) }
+        if let map { start(map, about: subject) }
+    }
+
+    /// What a round asks about.
+    static func pool(on map: ContinentMap, about subject: MapSubject, difficulty: Difficulty) -> [Country] {
+        let places = Country.mapPool(from: map.places, difficulty: difficulty)
+        return subject == .capitals ? CapitalQuestion.pool(from: places) : places
     }
 
     /// Back to choosing a continent.
@@ -88,9 +103,16 @@ final class MapQuizModel {
         record(country == target)
     }
 
+    func choose(city: String) {
+        guard let target, !hasAnswered else { return }
+        selectedCity = city
+        record(city == target.capital?.name)
+    }
+
     func submit(_ text: String) {
         guard let target, !hasAnswered else { return }
-        record(GuessMatcher.matchesTyped(text, country: target))
+        record(subject == .capitals ? CapitalQuestion.matchesTyped(text, country: target)
+            : GuessMatcher.matchesTyped(text, country: target))
     }
 
     /// Shows the answer and counts it as a miss.
@@ -105,7 +127,15 @@ final class MapQuizModel {
         guard let map, !queue.isEmpty else { return }
         let country = queue.removeFirst()
         target = country
-        options = isTyped ? [] : Self.makeOptions(for: country, pool: pool, map: map)
+        if !isTyped {
+            switch subject {
+            case .countries:
+                options = Self.makeOptions(for: country, pool: pool, map: map)
+            case .capitals:
+                cityOptions = CapitalQuestion.makeOptions(for: country, pool: pool, map: map,
+                                                          includesBigCity: difficulty != .easy)
+            }
+        }
         questionNumber += 1
     }
 
@@ -124,6 +154,8 @@ final class MapQuizModel {
         target = nil
         options = []
         selected = nil
+        cityOptions = []
+        selectedCity = nil
         wasCorrect = nil
     }
 

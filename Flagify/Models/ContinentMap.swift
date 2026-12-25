@@ -245,7 +245,7 @@ extension ContinentMap.Shape {
     }
 
     /// Roughly how far a point outside the country is from its outline.
-    fileprivate func distance(to point: CGPoint) -> CGFloat {
+    func distance(to point: CGPoint) -> CGFloat {
         var nearest = hypot(dot.x - point.x, dot.y - point.y)
         path.forEach { element in
             switch element {
