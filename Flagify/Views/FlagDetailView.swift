@@ -26,7 +26,7 @@ struct FlagDetailView: View {
                     .background(Color(.systemGray3))
                 Text("Pinch or double-tap to zoom")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
                     .padding(.vertical, 10)
             }
             .navigationTitle(detail.title)
