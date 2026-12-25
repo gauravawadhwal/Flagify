@@ -17,7 +17,7 @@ final class MapExploreTests: XCTestCase {
     func testNeighboursNeverShareAColour() {
         for map in maps.values {
             XCTAssertEqual(map.tints.count, map.countries.count)
-            XCTAssertTrue(map.tints.values.allSatisfy((0..<ContinentMap.tintCount).contains))
+            XCTAssertTrue(map.tints.values.allSatisfy { (0..<ContinentMap.tintCount).contains($0) })
             for (code, others) in map.neighbours {
                 for other in others { XCTAssertNotEqual(map.tints[code], map.tints[other], "\(code) and \(other)") }
             }

@@ -99,7 +99,7 @@ extension MapLabel {
     /// The scale from which this and another label no longer overlap, or 0 if they never do.
     func scaleClear(of other: MapLabel) -> CGFloat {
         var from: CGFloat = 0, to = CGFloat.infinity
-        let axes = [
+        let axes: [(CGFloat, CGFloat, CGFloat)] = [
             (anchor.x - other.anchor.x, offset.width - other.offset.width, (size.width + other.size.width) / 2),
             (anchor.y - other.anchor.y, offset.height - other.offset.height, (size.height + other.size.height) / 2)
         ]
@@ -118,12 +118,11 @@ extension MapLabel {
 
     /// The scale from which the name isn't cut off at the edge of the map.
     private func scaleInside(_ map: CGSize) -> CGFloat {
-        [
-            (size.width / 2 - offset.width) / max(anchor.x, 1),
-            (size.width / 2 + offset.width) / max(map.width - anchor.x, 1),
-            (size.height / 2 - offset.height) / max(anchor.y, 1),
-            (size.height / 2 + offset.height) / max(map.height - anchor.y, 1)
-        ].max() ?? 0
+        let left = (size.width / 2 - offset.width) / max(anchor.x, 1)
+        let right = (size.width / 2 + offset.width) / max(map.width - anchor.x, 1)
+        let top = (size.height / 2 - offset.height) / max(anchor.y, 1)
+        let bottom = (size.height / 2 + offset.height) / max(map.height - anchor.y, 1)
+        return max(left, right, top, bottom)
     }
 
     /// Splits a long name into two lines of similar length.

@@ -238,7 +238,10 @@ struct ContinentMapView: View {
         let home = self.home(in: size)
         // The atlas can be zoomed in without a country to go back to.
         let zoomsOut = atlas == nil ? isFollowing : settled.zoom > 1
-        if atlas == nil ? target != nil && (home.zoom > 1 || settled != home) : zoomsOut || home.zoom > 1 {
+        let isUseful = atlas == nil
+            ? target != nil && (home.zoom > 1 || settled != home)
+            : zoomsOut || home.zoom > 1
+        if isUseful {
             Button {
                 if zoomsOut {
                     isFollowing = false

@@ -175,7 +175,7 @@ extension ContinentMap {
             neighbours[b]?.insert(a)
         }
 
-        let points = outlines.mapValues { rings in
+        let points: [String: [GridPoint]] = outlines.mapValues { rings in
             rings.flatMap { ring in
                 stride(from: 0, to: ring.count - 1, by: 2).map { GridPoint(x: ring[$0], y: ring[$0 + 1]) }
             }
@@ -255,7 +255,7 @@ extension ContinentMap {
     /// - Parameter scale: Points on screen per map unit. Small countries are easier to hit
     ///   than they look.
     func country(at point: CGPoint, scale: CGFloat) -> Country? {
-        guard scale > 0, let code = code(at: point, scale: scale) else { return nil }
+        guard scale > 0, let code = self.code(at: point, scale: scale) else { return nil }
         return countries.first { $0.code == code }
     }
 
