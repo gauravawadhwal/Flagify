@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Flagify
 
@@ -178,5 +179,29 @@ final class MapExploreTests: XCTestCase {
         XCTAssertNotNil(model.map)
         model.close()
         XCTAssertNil(model.map)
+    }
+
+    // MARK: - The card
+
+    /// On a 375 point iPhone, the card under the map leaves this much beside the flag:
+    /// the screen without its margins (40), the card's (28), the flag (72) and the gap (14).
+    private static let cardTextWidth: CGFloat = 375 - 40 - 28 - 72 - 14
+
+    func testTheCardsWordsFitASmallIPhone() {
+        let regular = UITraitCollection(preferredContentSizeCategory: .large)
+        let caption = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: regular)
+        let title = UIFont.boldSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .title3, compatibleWith: regular).pointSize)
+        for country in Country.all + Country.territories {
+            // The name shrinks to 0.6 at most, and the remark has two lines.
+            let name = (country.fullName as NSString).size(withAttributes: [.font: title]).width
+            XCTAssertLessThanOrEqual(name * 0.6, Self.cardTextWidth, country.fullName)
+            for remark in [country.territory?.status, country.capital?.note].compactMap({ $0 }) {
+                let height = (remark as NSString).boundingRect(
+                    with: CGSize(width: Self.cardTextWidth, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: caption], context: nil
+                ).height
+                XCTAssertLessThan(height, caption.lineHeight * 2.5, "\(country.name): \(remark)")
+            }
+        }
     }
 }

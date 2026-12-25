@@ -113,7 +113,7 @@ struct MapExploreView: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
-        .frame(height: 84)
+        .frame(height: 92)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
@@ -124,6 +124,9 @@ struct MapExploreView: View {
                     .resizable()
                     .scaledToFit()
                     .shadow(color: .black.opacity(0.35), radius: 1)  // An edge for white flags.
+                    .overlay(alignment: .bottomTrailing) {
+                        if !hidesCapital { enlargeBadge }
+                    }
                     .frame(width: 72, height: 48)
             }
             VStack(alignment: .leading, spacing: 1) {
@@ -144,22 +147,28 @@ struct MapExploreView: View {
                         Text(remark)
                             .font(.caption)
                             .foregroundStyle(Color.quietText)
-                            .lineLimit(country.capital == nil ? 2 : 1)
+                            .lineLimit(2)
                             .minimumScaleFactor(0.7)
                     }
                 }
             }
+            // The words get all the room beside the flag: a small iPhone needs it.
+            .frame(maxWidth: .infinity, alignment: .leading)
             // The card keeps its height, so the largest text sizes have to stop somewhere.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            Spacer(minLength: 0)
-            if country.flagImage != nil, !hidesCapital {
-                Image(systemName: "plus.magnifyingglass")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
         }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
+    }
+
+    /// Sits on the flag's corner to show that it opens full size.
+    private var enlargeBadge: some View {
+        Image(systemName: "plus.magnifyingglass")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(4)
+            .background(.regularMaterial, in: Circle())
+            .offset(x: 5, y: 5)
     }
 
     /// How a territory is governed, or what is unusual about a capital.
