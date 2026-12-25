@@ -6,7 +6,7 @@ struct MapCamera: Equatable {
     /// How far a pinch can go.
     static let maxZoom: CGFloat = 8
     /// How far the map goes by itself. Lower, to leave the neighbours in view.
-    static let maxFramingZoom: CGFloat = 4
+    static let maxFramingZoom: CGFloat = 3
 
     /// 1 fits the whole continent.
     private(set) var zoom: CGFloat = 1
@@ -29,7 +29,7 @@ struct MapCamera: Equatable {
     }
 
     /// Moves in on a country, but not so far that it loses its surroundings: the country
-    /// takes up a third of the view at most, and a few others stay in sight. Large
+    /// takes up less than a third of the view, and a few others stay in sight. Large
     /// countries keep the whole continent.
     init(framing shape: ContinentMap.Shape, on map: ContinentMap, in view: CGSize) {
         let whole = MapCamera(mapSize: map.size)
@@ -39,7 +39,7 @@ struct MapCamera: Equatable {
 
         let focus = shape.focus
         let fit = min(view.width / max(focus.width, 1), view.height / max(focus.height, 1)) / scale
-        var closest = MapCamera(mapSize: map.size, zoom: min(fit / 3, Self.maxFramingZoom),
+        var closest = MapCamera(mapSize: map.size, zoom: min(fit * 0.3, Self.maxFramingZoom),
                                 center: CGPoint(x: focus.midX, y: focus.midY))
         // Islands too small to recognise don't help anyone find their way.
         let landmarks = map.shapes.values.filter { $0.size >= 80 && $0.dot != shape.dot }.map(\.dot)
