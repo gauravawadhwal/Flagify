@@ -174,8 +174,8 @@ final class ContinentMapTests: XCTestCase {
         for code in ["va", "mc", "sm", "ad", "mt"] {
             XCTAssertTrue(hasCloseUp(code, MapCamera(framing: europe.shapes[code]!, on: europe, in: view)), code)
         }
-        XCTAssertFalse(hasCloseUp("lu", MapCamera(framing: europe.shapes["lu"]!, on: europe, in: view)))
-        XCTAssertTrue(hasCloseUp("lu", MapCamera(mapSize: europe.size)))
+        XCTAssertFalse(hasCloseUp("me", MapCamera(framing: europe.shapes["me"]!, on: europe, in: view)))
+        XCTAssertTrue(hasCloseUp("me", MapCamera(mapSize: europe.size)))
     }
 
     // MARK: - Glow
