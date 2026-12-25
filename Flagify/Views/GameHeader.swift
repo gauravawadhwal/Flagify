@@ -16,7 +16,7 @@ struct GameHeader: View {
                     .font(.title3.bold())
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -29,7 +29,7 @@ struct GameHeader: View {
                         .contentTransition(.numericText())
                     Text("Score")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.quietText)
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Score")
@@ -87,7 +87,10 @@ struct DifficultyButton: View {
     private var levels: some View {
         VStack(spacing: 0) {
             ForEach(Difficulty.allCases) { level in
-                if level != Difficulty.allCases.first { Divider().padding(.leading, 48) }
+                if level != Difficulty.allCases.first {
+                    // A full point: a hairline divider can vanish between two rows.
+                    Color(.separator).frame(height: 1).padding(.leading, 48)
+                }
                 Button {
                     isOpen = false
                     difficulty = level
@@ -100,7 +103,7 @@ struct DifficultyButton: View {
                                 .font(.body.weight(.semibold))
                             Text(caption(level))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quietText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
