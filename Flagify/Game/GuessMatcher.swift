@@ -34,9 +34,9 @@ enum GuessMatcher {
     ///
     /// Stricter than `matches`, which has to forgive speech recognition: there, "Niger"
     /// also counts for Nigeria. Here the text has to fit the target better than any other
-    /// country. Small typos, aliases and clear short forms ("Bosnia", "St Lucia") are fine.
+    /// country or territory. A territory's owner in brackets can be left out. Small typos, aliases and clear short forms ("Bosnia", "St Lucia") are fine.
     static func matchesTyped(_ text: String, country: Country) -> Bool {
-        let typed = normalize(text)
+        let typed = normalize(String(text.prefix(while: { $0 != "(" })))
             .split(separator: " ")
             .map { $0 == "st" ? "saint" : String($0) }
             .joined(separator: " ")
@@ -46,13 +46,13 @@ enum GuessMatcher {
         let exact = typedForms.filter { $0.names.contains(typed) }
         if !exact.isEmpty { return exact.contains { $0.country == country } }
 
-        // The first words of exactly one country's name.
+        // The first words of exactly one name.
         if typed.count >= 4 {
             let starts = typedForms.filter { $0.names.contains { $0.hasPrefix(typed + " ") } }
             if !starts.isEmpty { return starts.count == 1 && starts[0].country == country }
         }
 
-        // A typo, as long as no other country is as close.
+        // A typo, as long as nothing else is as close.
         let scores = typedForms.map { form in
             (country: form.country, score: form.names.map { similarity(typed, $0) }.max() ?? 0)
         }
@@ -60,7 +60,7 @@ enum GuessMatcher {
         return !scores.contains { $0.country != country && $0.score >= best }
     }
 
-    private static let typedForms = Country.all.map {
+    private static let typedForms = Country.allPlaces.map {
         (country: $0, names: acceptedForms(for: $0).map(normalize))
     }
 
@@ -88,7 +88,21 @@ enum GuessMatcher {
         "va": ["vatican"],
         "mk": ["macedonia"],
         "kp": ["north korea"],
-        "tr": ["turkiye"]
+        "tr": ["turkiye"],
+        // Territories. "Virgin Islands" is an alias of both.
+        "ac": ["ascension"],
+        "bl": ["saint barts"],
+        "cc": ["cocos keeling islands", "keeling islands"],
+        "fk": ["falklands", "malvinas"],
+        "fo": ["faroes", "faeroe islands"],
+        "gf": ["guyane"],
+        "im": ["mann"],
+        "mo": ["macau"],
+        "mp": ["northern marianas"],
+        "bq-se": ["statia", "saint eustatius"],
+        "sx": ["saint maarten"],
+        "vg": ["virgin islands", "bvi"],
+        "vi": ["virgin islands", "united states virgin islands", "usvi"]
     ]
 
     // MARK: - Normalization

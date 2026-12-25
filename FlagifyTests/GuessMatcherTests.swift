@@ -8,7 +8,7 @@ final class GuessMatcherTests: XCTestCase {
     /// Look up a real country from the app's data by ISO code, so tests run
     /// against the same `Country` values the app uses (aliases are keyed by code).
     private func country(_ code: String) -> Country {
-        guard let c = Country.all.first(where: { $0.code == code }) else {
+        guard let c = Country.allPlaces.first(where: { $0.code == code }) else {
             fatalError("Test setup error: no country with code '\(code)'")
         }
         return c
@@ -108,9 +108,9 @@ final class GuessMatcherTests: XCTestCase {
                        "typing '\(text)' for \(code)", file: file, line: line)
     }
 
-    func testTypingAnyFullNameMatchesOnlyThatCountry() {
-        for typed in Country.all {
-            for target in Country.all {
+    func testTypingAnyFullNameMatchesOnlyThatPlace() {
+        for typed in Country.allPlaces {
+            for target in Country.allPlaces {
                 XCTAssertEqual(GuessMatcher.matchesTyped(typed.name, country: target), typed == target,
                                "typing '\(typed.name)' for \(target.name)")
             }
@@ -127,6 +127,23 @@ final class GuessMatcherTests: XCTestCase {
         assertTyped("St. Kitts & Nevis", "kn", true)
         assertTyped("the gambia", "gm", true)
         assertTyped("USA", "us", true)
+    }
+
+    func testTypedTerritories() {
+        assertTyped("french guiana", "gf", true)
+        assertTyped("French Guiana (France)", "gf", true)
+        assertTyped("Guyana", "gf", false)
+        assertTyped("Guiana", "gy", true)
+        assertTyped("Samoa", "as", false)
+        assertTyped("Falklands", "fk", true)
+        assertTyped("Macau", "mo", true)
+        assertTyped("Curacao", "cw", true)
+        assertTyped("St Barts", "bl", true)
+        assertTyped("Virgin Islands", "vg", true)
+        assertTyped("Virgin Islands", "vi", true)
+        assertTyped("Saint Martin", "sx", false)
+        assertTyped("France", "gf", false)
+        assertTyped("French", "pf", false)
     }
 
     func testTypedLookAlikesAreRejected() {

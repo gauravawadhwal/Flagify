@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// A continent to look around on: tap a country to see its name and flag, or play the
-/// quiz from here.
+/// A continent to look around on: tap a country or territory to see its name and flag, or
+/// play the quiz from here.
 struct MapExploreView: View {
     let map: ContinentMap
     let model: MapExploreModel
-    /// How many countries the quiz asks about at the chosen difficulty.
-    let quizCount: Int
+    /// What the quiz asks about at the chosen difficulty.
+    let quizPool: [Country]
     let isActive: Bool
     @Binding var difficulty: Difficulty
     let play: () -> Void
@@ -25,7 +25,7 @@ struct MapExploreView: View {
                 DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
             }
             ContinentMapView(
-                map: map, pool: Set(map.countries.map(\.code)), marks: [:],
+                map: map, pool: Set(map.places.map(\.code)), marks: [:],
                 target: model.selected, questionNumber: model.selectionNumber, isActive: isActive,
                 atlas: .init(showsNames: showsNames) { country in
                     withAnimation(.snappy) { model.select(country) }
@@ -59,21 +59,26 @@ struct MapExploreView: View {
         .accessibilityIdentifier("namesButton")
     }
 
-    /// The lit-up country. Always the same height, so the map doesn't change size.
+    /// The lit-up place. Always the same height, so the map doesn't change size.
     private var card: some View {
         ZStack {
-            if let country = model.selected {
+            if let country = model.selected, country.flagImage == nil {
+                details(of: country)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("countryCard")
+            } else if let country = model.selected {
                 Button {
                     openFlag = FlagDetail(country: country, revealsName: true)
                 } label: {
                     details(of: country)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(country.name)
+                .accessibilityLabel([country.fullName, country.territory?.status].compactMap { $0 }
+                    .joined(separator: ", "))
                 .accessibilityHint("Opens the flag full size")
                 .accessibilityIdentifier("countryCard")
             } else {
-                Label("Tap a country to see its name and flag", systemImage: "hand.tap")
+                Label("Tap a place to see its name and flag", systemImage: "hand.tap")
                     .font(.subheadline)
                     .foregroundStyle(Color.quietText)
                     .multilineTextAlignment(.center)
@@ -87,27 +92,41 @@ struct MapExploreView: View {
 
     private func details(of country: Country) -> some View {
         HStack(spacing: 14) {
-            Image(decorative: country.code)
-                .resizable()
-                .scaledToFit()
-                .shadow(color: .black.opacity(0.35), radius: 1)  // An edge for white flags.
-                .frame(width: 72, height: 48)
-            Text(country.name)
-                .font(.title3.bold())
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
+            if let flag = country.flagImage {
+                Image(decorative: flag)
+                    .resizable()
+                    .scaledToFit()
+                    .shadow(color: .black.opacity(0.35), radius: 1)  // An edge for white flags.
+                    .frame(width: 72, height: 48)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(country.fullName)
+                    .font(.title3.bold())
+                    .lineLimit(country.isTerritory ? 1 : 2)
+                    .minimumScaleFactor(0.6)
+                if let territory = country.territory {
+                    Text(territory.status)
+                        .font(.caption)
+                        .foregroundStyle(Color.quietText)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+            }
             Spacer(minLength: 0)
-            Image(systemName: "plus.magnifyingglass")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+            if country.flagImage != nil {
+                Image(systemName: "plus.magnifyingglass")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
     }
 
     private var playButton: some View {
-        Button(action: play) {
-            Label("Play \(quizCount) countries", systemImage: "play.fill")
+        let kind = quizPool.contains(where: \.isTerritory) ? "places" : "countries"
+        return Button(action: play) {
+            Label("Play \(quizPool.count) \(kind)", systemImage: "play.fill")
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -116,7 +135,7 @@ struct MapExploreView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(MapColors.highlight)
-        .accessibilityHint("Names each country as it lights up")
+        .accessibilityHint("Names each place as it lights up")
         .accessibilityIdentifier("playButton")
     }
 }

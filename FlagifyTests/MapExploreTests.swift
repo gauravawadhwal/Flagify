@@ -16,7 +16,7 @@ final class MapExploreTests: XCTestCase {
 
     func testNeighboursNeverShareAColour() {
         for map in maps.values {
-            XCTAssertEqual(map.tints.count, map.countries.count)
+            XCTAssertEqual(map.tints.count, map.places.count)
             XCTAssertTrue(map.tints.values.allSatisfy { (0..<ContinentMap.tintCount).contains($0) })
             for (code, others) in map.neighbours {
                 for other in others { XCTAssertNotEqual(map.tints[code], map.tints[other], "\(code) and \(other)") }
@@ -38,8 +38,8 @@ final class MapExploreTests: XCTestCase {
     func testEveryCountryCanBeTapped() {
         for view in views {
             for map in maps.values {
-                let scale = MapCamera(mapSize: map.size).scale(in: view)
-                for country in map.countries {
+                let scale = MapCamera(map).scale(in: view)
+                for country in map.places {
                     // Off the grid, as in ContinentMapTests.testDotsAreInsideTheirCountries.
                     let dot = map.shapes[country.code]!.dot
                     let tapped = map.country(at: CGPoint(x: dot.x + 0.5, y: dot.y + 0.5), scale: scale)
@@ -51,7 +51,7 @@ final class MapExploreTests: XCTestCase {
 
     func testSmallCountriesAreEasierToHitThanTheyLook() {
         let europe = maps[.europe]!
-        let scale = MapCamera(mapSize: europe.size).scale(in: views[0])
+        let scale = MapCamera(europe).scale(in: views[0])
         func tap(_ code: String, x: CGFloat, y: CGFloat) -> String? {
             let dot = europe.shapes[code]!.dot
             return europe.country(at: CGPoint(x: dot.x + x / scale, y: dot.y + y / scale), scale: scale)?.code
@@ -64,11 +64,32 @@ final class MapExploreTests: XCTestCase {
 
     func testTapsOnTheSeaAndOtherLandMeanNoCountry() {
         let africa = maps[.africa]!
-        let scale = MapCamera(mapSize: africa.size).scale(in: views[0])
+        let scale = MapCamera(africa).scale(in: views[0])
         XCTAssertNil(africa.country(at: CGPoint(x: 1_500, y: 7_500), scale: scale), "the South Atlantic")
-        let westernSahara = CGPoint(x: 1_850, y: 1_550)
-        XCTAssertTrue(africa.land.contains { $0.path.contains(westernSahara) })
-        XCTAssertNil(africa.country(at: westernSahara, scale: scale))
+        let saudiArabia = CGPoint(x: 8_272, y: 1_673)
+        XCTAssertTrue(africa.land.contains { $0.path.contains(saudiArabia) })
+        XCTAssertNil(africa.country(at: saudiArabia, scale: scale), "on another continent")
+    }
+
+    func testTerritoriesCanBeTapped() {
+        func tap(_ continent: Continent, x: CGFloat, y: CGFloat) -> String? {
+            let map = maps[continent]!
+            return map.country(at: CGPoint(x: x, y: y), scale: MapCamera(map).scale(in: views[0]))?.fullName
+        }
+        let guiana = maps[.southAmerica]!.shapes["gf"]!.dot
+        XCTAssertEqual(tap(.southAmerica, x: guiana.x + 100.5, y: guiana.y + 50.5), "French Guiana (France)")
+        // Its whole area, not only the part that Morocco doesn't control.
+        XCTAssertEqual(tap(.africa, x: 1_693.5, y: 1_581.5), "Western Sahara (disputed)")
+        XCTAssertEqual(tap(.africa, x: 2_649.5, y: 745.5), "Morocco")
+    }
+
+    func testNeighbouringIslandsCanBeToldApartWhenZoomedIn() {
+        let america = maps[.northAmerica]!
+        let scale = MapCamera(america).scale(in: views[0]) * america.maxZoom
+        let islands = ["mf", "sx", "ai", "bl", "bq-sa", "bq-se", "kn"].map { america.shapes[$0]!.dot }
+        for (index, a) in islands.enumerated() {
+            for b in islands[..<index] { XCTAssertGreaterThan(hypot(a.x - b.x, a.y - b.y) * scale, 8) }
+        }
     }
 
     // MARK: - Names
@@ -77,11 +98,11 @@ final class MapExploreTests: XCTestCase {
         let style = MapLabelStyle()
         for view in views {
             for map in maps.values {
-                let whole = MapCamera(mapSize: map.size).scale(in: view)
+                let whole = MapCamera(map).scale(in: view)
                 let labels = MapLabel.place(on: map, wholeScale: whole, measure: style.measure)
-                XCTAssertEqual(labels.count, map.countries.count)
+                XCTAssertEqual(labels.count, map.places.count)
                 for step in 0...30 {
-                    let scale = whole * pow(MapCamera.maxZoom, CGFloat(step) / 30)
+                    let scale = whole * pow(map.maxZoom, CGFloat(step) / 30)
                     let transform = CGAffineTransform(scaleX: scale, y: scale)
                     let edge = CGRect(x: 0, y: 0, width: map.size.width * scale, height: map.size.height * scale)
                         .insetBy(dx: -1, dy: -1)
@@ -101,15 +122,15 @@ final class MapExploreTests: XCTestCase {
     func testMoreNamesShowWhenZoomedIn() {
         let style = MapLabelStyle()
         for map in maps.values {
-            let whole = MapCamera(mapSize: map.size).scale(in: views[0])
+            let whole = MapCamera(map).scale(in: views[0])
             let labels = MapLabel.place(on: map, wholeScale: whole, measure: style.measure)
             func count(_ zoom: CGFloat) -> Int { labels.values.filter { $0.minScale <= whole * zoom * 1.001 }.count }
             XCTAssertGreaterThanOrEqual(count(1), 4, map.continent.rawValue)
             // Oceania is mostly sea, so there may be room for all of it from the start.
             if map.continent != .oceania {
-                XCTAssertGreaterThan(count(MapCamera.maxZoom), count(1), map.continent.rawValue)
+                XCTAssertGreaterThan(count(map.maxZoom), count(1), map.continent.rawValue)
             }
-            XCTAssertGreaterThanOrEqual(count(MapCamera.maxZoom), map.countries.count - 3, map.continent.rawValue)
+            XCTAssertGreaterThanOrEqual(count(map.maxZoom), map.places.count - 3, map.continent.rawValue)
         }
     }
 
@@ -118,17 +139,20 @@ final class MapExploreTests: XCTestCase {
         XCTAssertEqual(MapLabel.wrapped("Liechtenstein"), ["Liechtenstein"])
         XCTAssertEqual(MapLabel.wrapped("United Kingdom"), ["United", "Kingdom"])
         XCTAssertEqual(MapLabel.wrapped("Saint Vincent and the Grenadines"), ["Saint Vincent and", "the Grenadines"])
+        XCTAssertEqual(MapLabel.wrapped("Guam (US)"), ["Guam (US)"])
+        let niue = Country.territories.first { $0.code == "nu" }!
+        XCTAssertEqual(MapLabel.wrapped(niue.fullName), ["Niue", "(New\u{00A0}Zealand)"])
     }
 
     // MARK: - Moving
 
     func testMovingKeepsACloserZoom() {
         let europe = maps[.europe]!, view = views[0]
-        let whole = MapCamera(mapSize: europe.size)
+        let whole = MapCamera(europe)
         let slovenia = europe.shapes["si"]!
         XCTAssertEqual(whole.moved(to: slovenia, on: europe, in: view),
                        MapCamera(framing: slovenia, on: europe, in: view))
-        let close = MapCamera(mapSize: europe.size, zoom: 7, center: europe.shapes["hr"]!.dot)
+        let close = MapCamera(mapSize: europe.size, maxZoom: europe.maxZoom, zoom: 7, center: europe.shapes["hr"]!.dot)
         XCTAssertEqual(close.moved(to: slovenia, on: europe, in: view).zoom, 7)
         // Unless the country wouldn't fit.
         let france = europe.shapes["fr"]!
@@ -145,9 +169,9 @@ final class MapExploreTests: XCTestCase {
         model.open(map)
         XCTAssertEqual(model.map?.continent, .southAmerica)
         XCTAssertNil(model.selected)
-        model.select(map.countries[0])
-        model.select(map.countries[0])
-        XCTAssertEqual(model.selected, map.countries[0])
+        model.select(map.places[0])
+        model.select(map.places[0])
+        XCTAssertEqual(model.selected, map.places[0])
         XCTAssertEqual(model.selectionNumber, 2, "a second tap moves back to the country")
         model.select(nil)
         XCTAssertNil(model.selected)

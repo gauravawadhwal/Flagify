@@ -9,8 +9,8 @@ struct FlagDetail: Identifiable, Equatable {
     let revealsName: Bool
 
     var id: String { country.id }
-    var title: String { revealsName ? country.name : "Which country is this?" }
-    var accessibilityLabel: String { revealsName ? "Flag of \(country.name)" : "Flag to guess" }
+    var title: String { revealsName ? country.fullName : "Which country is this?" }
+    var accessibilityLabel: String { revealsName ? "Flag of \(country.fullName)" : "Flag to guess" }
 }
 
 /// A full-screen look at one flag: pinch or double-tap to zoom, drag to move around.
@@ -49,7 +49,7 @@ private struct ZoomableFlag: UIViewRepresentable {
     }
 
     func updateUIView(_ view: ZoomableFlagScrollView, context: Context) {
-        view.show(UIImage(named: detail.country.code), label: detail.accessibilityLabel)
+        view.show(detail.country.flagImage.flatMap { UIImage(named: $0) }, label: detail.accessibilityLabel)
     }
 }
 

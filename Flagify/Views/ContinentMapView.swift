@@ -39,14 +39,14 @@ struct TargetPulse: Equatable {
 /// one makes it the target.
 struct ContinentMapView: View {
     struct Atlas {
-        /// Whether to write the names of the countries on the map. The target always has its name.
+        /// Whether to write the names on the map. The target always has its name.
         var showsNames: Bool
-        /// Called with the country under a tap, or nil for the sea.
+        /// Called with the country or territory under a tap, or nil for the sea.
         var onTap: (Country?) -> Void
     }
 
     let map: ContinentMap
-    /// Codes of the countries in this round; the rest are drawn as plain land.
+    /// Codes of the places in this round; the rest are drawn as plain land.
     let pool: Set<String>
     let marks: [String: MapQuizModel.Mark]
     var target: Country?
@@ -87,7 +87,7 @@ struct ContinentMapView: View {
         self.isAnswered = isAnswered
         self.isActive = isActive
         self.atlas = atlas
-        _camera = State(initialValue: MapCamera(mapSize: map.size))
+        _camera = State(initialValue: MapCamera(map))
     }
 
     var body: some View {
@@ -146,12 +146,12 @@ struct ContinentMapView: View {
 
     private var spokenLabel: String {
         let name = "Map of \(map.continent.rawValue)"
-        return target == nil || atlas != nil ? name : name + " with one country lit up"
+        return target == nil || atlas != nil ? name : name + " with one place lit up"
     }
 
     /// The lit-up country. In the quiz, that would be the answer.
     private var spokenValue: String {
-        atlas == nil ? "" : target?.name ?? ""
+        atlas == nil ? "" : target?.fullName ?? ""
     }
 
     /// Separate layers, so the glow can move without redrawing the continent.
@@ -210,7 +210,7 @@ struct ContinentMapView: View {
 
     /// Where the map goes by itself: the current country and what is around it.
     private func home(in size: CGSize) -> MapCamera {
-        guard let shape = target.flatMap({ map.shapes[$0.code] }) else { return MapCamera(mapSize: map.size) }
+        guard let shape = target.flatMap({ map.shapes[$0.code] }) else { return MapCamera(map) }
         if atlas != nil { return (flight?.to ?? camera).moved(to: shape, on: map, in: size) }
         return MapCamera(framing: shape, on: map, in: size)
     }
@@ -258,7 +258,7 @@ struct ContinentMapView: View {
             Button {
                 if zoomsOut {
                     isFollowing = false
-                    fly(to: MapCamera(mapSize: map.size), in: size)
+                    fly(to: MapCamera(map), in: size)
                 } else {
                     follow(in: size)
                 }
@@ -273,7 +273,7 @@ struct ContinentMapView: View {
             }
             .buttonStyle(.plain)
             .padding(8)
-            .accessibilityLabel(zoomsOut ? "Show the whole continent" : "Go to the lit-up country")
+            .accessibilityLabel(zoomsOut ? "Show the whole continent" : "Go to the lit-up place")
             .accessibilityIdentifier("mapViewButton")
         }
     }
@@ -299,7 +299,7 @@ struct ContinentMapView: View {
         let current = flight?.to ?? camera
         if current.zoom > 1 {
             isFollowing = false
-            fly(to: MapCamera(mapSize: map.size), in: size)
+            fly(to: MapCamera(map), in: size)
         } else if atlas == nil, home(in: size).zoom > 1 {
             follow(in: size)
         } else {
@@ -392,7 +392,7 @@ struct ContinentMapView: View {
         guard atlas != nil else { return }
         let style = MapLabelStyle()
         labelStyle = style
-        names = MapLabel.place(on: map, wholeScale: MapCamera(mapSize: map.size).scale(in: size),
+        names = MapLabel.place(on: map, wholeScale: MapCamera(map).scale(in: size),
                                measure: style.measure).mapValues {
             Name(label: $0, picture: style.picture(of: $0, colorScheme: colorScheme, displayScale: displayScale))
         }
@@ -402,7 +402,7 @@ struct ContinentMapView: View {
                            settled: MapCamera, size: CGSize) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
-        let wholeScale = MapCamera(mapSize: map.size).scale(in: size)
+        let wholeScale = MapCamera(map).scale(in: size)
         let view = CGRect(origin: .zero, size: size)
 
         // The target's name always shows, and others make way for it.

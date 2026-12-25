@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Builds Flagify/Resources/MapShapes.json, the outlines used by Map mode.
 
-Source: Natural Earth 1:10m "Admin 0 - Countries" (public domain).
+Source: Natural Earth 1:10m "Admin 0" files (public domain): the countries, their parts
+(for French Guiana and others that are drawn as part of their owner), and disputed areas.
 
-    curl -fLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson
+    mkdir natural-earth && cd natural-earth
+    for name in countries map_subunits disputed_areas; do
+      curl -fLO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_$name.geojson
+    done
+    cd ..
     python3 -m pip install shapely
-    python3 scripts/build_map_shapes.py ne_10m_admin_0_countries.geojson
+    python3 scripts/build_map_shapes.py natural-earth
 
-For each continent this projects every country onto a flat map centred on that
+For each continent this projects every country and territory onto a flat map centred on that
 continent (Lambert azimuthal equal-area, so sizes are comparable), simplifies the
 shared borders together so neighbours never gap or overlap, and writes integer
 coordinates. The app only has to scale and draw them.
@@ -23,37 +28,51 @@ import shapely
 from shapely.geometry import MultiPolygon, Point, box, shape
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-COUNTRY_SWIFT = ROOT / "Flagify/Models/Country.swift"
+PLACES_SWIFT = [ROOT / "Flagify/Models/Country.swift", ROOT / "Flagify/Models/Territory.swift"]
 OUTPUT = ROOT / "Flagify/Resources/MapShapes.json"
 
 EARTH_RADIUS = 6_371_000
 UNITS = 10_000        # map width, in output units
 INSET_UNITS = 1_000   # zoom-circle width, in output units
 DETAIL = 1_400        # simplification: larger keeps more of each border
+SPECK = 0.022         # a place smaller than this share of the map's width is marked with a halo
+SPECK_DETAIL = 8_000  # simplification of small islands, which people zoom in on further
 GROUP_DENSITY = 0.011  # how sparse an island group may be before a close-up crops it
 # Land is kept beyond the frame, enough to fill any card from this narrow to this wide.
 CARD_SHAPES = (0.6, 2.6)  # width / height
 
 # Projection centre (lat, lon) and the points the frame must contain (lat, lon).
 CONTINENTS = {
-    "Africa": ((3, 18), [(37.5, 10), (-35, 20), (15, -25.5), (12, 51.5), (-20, 59), (-5, 56)]),
-    "Asia": ((28, 88), [(40, 26), (30, 26), (54, 88), (45, 146), (-10.5, 122), (12, 43), (-6, 141), (50, 47)]),
+    "Africa": ((3, 18), [(37.5, 10), (-35, 20), (15, -25.5), (12, 51.5), (-20, 59), (-5, 56), (-37.5, -12.3)]),
+    "Asia": ((28, 88), [(40, 26), (30, 26), (54, 88), (45, 146), (-10.5, 122), (12, 43), (-6, 141), (50, 47), (-12.6, 96.9)]),
     "Europe": ((53, 15), [(65, -24.5), (71.3, 26), (36, -9.5), (34.7, 25), (61, 52), (45, 41)]),
-    "North America": ((40, -92), [(71, -157), (70, -60), (7.2, -80), (13, -59), (48, -53), (55, -165)]),
-    "Oceania": ((-15, 165), [(-25, 113), (-47.5, 168), (9, 134), (14.5, 169), (2, -157), (-22, -175), (-43.7, 146.5)]),
+    "North America": ((40, -92), [(71, -157), (70, -60), (7.2, -80), (13, -59), (48, -53), (55, -165), (83.8, -33)]),
+    "Oceania": ((-15, 165), [(-25, 113), (-47.5, 168), (9, 134), (14.5, 169), (2, -157), (-22, -175), (-43.7, 146.5), (20.6, 145), (-25, -129.5)]),
     "South America": ((-20, -60), [(12.5, -72), (-56, -68), (-5, -34.7), (-4, -81.5)]),
 }
 
-# Natural Earth files these island states under "Seven seas"; the UN groups them here.
-CONTINENT_FIXES = {"mv": "Asia", "mu": "Africa", "sc": "Africa"}
+# Natural Earth files these islands under "Seven seas"; the UN groups them here.
+CONTINENT_FIXES = {"mv": "Asia", "mu": "Africa", "sc": "Africa", "sh": "Africa"}
+
+# Territories that Natural Earth's countries leave inside their owner, or lump together.
+# The UN puts Christmas Island and the Cocos Islands with Australia; they are on the map of
+# Asia because they lie off Indonesia, far from the rest of Oceania.
+CARVE = {
+    "GUF": ("gf", "South America"),
+    "GLP": ("gp", "North America"), "MTQ": ("mq", "North America"),
+    "REU": ("re", "Africa"), "MYT": ("yt", "Africa"),
+    "BAC": ("ac", "Africa"), "SHT": ("ta", "Africa"),
+    "TKL": ("tk", "Oceania"),
+    "CXR": ("cx", "Asia"), "CCK": ("cc", "Asia"),
+}
+# The islands of the Caribbean Netherlands, by their longitude and latitude.
+CARIBBEAN_NETHERLANDS = {"bq": Point(-68.29, 12.19), "bq-se": Point(-62.97, 17.49), "bq-sa": Point(-63.24, 17.63)}
 
 # Separate Natural Earth shapes that belong with a country in the app.
 MERGE = {
     "SOL": "so",                # Somaliland
     "CYN": "cy", "CNM": "cy",   # Northern Cyprus and the UN buffer zone
     "USG": "cu",                # Guantanamo Bay
-    "ALD": "fi",                # Åland
-    "HKG": "cn", "MAC": "cn",   # Hong Kong, Macao
 }
 SKIP = {"ATA", "CLP", "IOA"}    # Antarctica; far-off specks coded as France and Australia
 # Outlying islands left out of a country's marker and close-up (lon/lat boxes).
@@ -61,38 +80,64 @@ OUTLIERS = {
     "gq": box(5, -2, 6, 0),       # Annobón
     "mu": box(56, -19.9, 64, -10),  # Rodrigues, Agaléga
     "pw": box(130, 2, 133, 6),    # Sonsorol, Tobi
+    "ta": box(-11, -41, -9, -40),  # Gough Island
+    "pn": box(-129, -26, -124, -23),  # Henderson, Ducie: nobody lives there
 }
 CRIMEA = Point(34.3, 45.2)      # Drawn as Russia in the source; the UN recognises it as Ukraine
 
 
-def load(path):
+def load(folder):
     """Returns ({code: [polygons]}, {code: continent}, [[polygons] of other land])."""
-    names = dict((c, n) for n, c in re.findall(
-        r'Country\(name: "([^"]+)", flag: "[^"]+", code: "(\w\w)"', COUNTRY_SWIFT.read_text()))
+    def features(name):
+        return json.loads((pathlib.Path(folder) / f"ne_10m_admin_0_{name}.geojson").read_text())["features"]
+
+    def polygons(feature):
+        return list(shapely.get_parts(shape(feature["geometry"])))
+
+    codes = {code for file in PLACES_SWIFT for code in re.findall(
+        r'Country\(name: "[^"]+", flag: "[^"]*", code: "([\w-]+)"', file.read_text())}
     countries, continents, other = collections.defaultdict(list), {}, []
-    for feature in json.loads(pathlib.Path(path).read_text())["features"]:
+    for feature in features("countries"):
         p = feature["properties"]
         if p["ADM0_A3"] in SKIP:
             continue
         code = MERGE.get(p["ADM0_A3"])
         if code is None:
-            code = next((p[k].lower() for k in ("ISO_A2", "ISO_A2_EH") if p[k].lower() in names), None)
+            code = next((p[k].lower() for k in ("ISO_A2", "ISO_A2_EH") if p[k].lower() in codes), None)
             if p["ADM0_A3"] == "KOS":
                 code = "xk"
             if code and code not in continents:
                 continents[code] = CONTINENT_FIXES.get(code, p["CONTINENT"])
-        parts = list(shapely.get_parts(shape(feature["geometry"])))
         if code:
-            countries[code] += parts
+            countries[code] += polygons(feature)
         else:
-            other.append(parts)
+            other.append(polygons(feature))
+
+    def carve(code, continent, parts):
+        for owner in countries:
+            countries[owner] = [q for q in countries[owner] if not any(q.equals(part) for part in parts)]
+        countries[code], continents[code] = parts, continent
+
+    for feature in features("map_subunits"):
+        name = feature["properties"]["SU_A3"]
+        if name in CARVE:
+            carve(*CARVE[name], polygons(feature))
+        elif name == "NLY":
+            for code, place in CARIBBEAN_NETHERLANDS.items():
+                carve(code, "North America", [q for q in polygons(feature) if q.distance(place) < 0.1])
 
     crimea = [part for part in countries["ru"] if part.contains(CRIMEA)]
     assert len(crimea) == 1
     countries["ru"].remove(crimea[0])
     countries["ua"].append(crimea[0])
 
-    assert set(countries) == set(names) == set(continents), "a country has no outline or continent"
+    # The countries file gives Morocco the part of Western Sahara that it controls.
+    held = next(shape(f["geometry"]) for f in features("disputed_areas") if f["properties"]["BRK_A3"] == "B19")
+    countries["ma"] = split(only_polygons(shapely.unary_union(countries["ma"]).difference(held)))
+    countries["eh"] = split(only_polygons(shapely.unary_union([*countries["eh"], held])))
+
+    assert set(countries) == codes == set(continents), "a place has no outline or continent"
+    assert all(countries.values()), "a place has no outline"
     assert set(continents.values()) == set(CONTINENTS)
     return countries, continents, other
 
@@ -144,6 +189,10 @@ def only_polygons(geometry):
     parts = shapely.get_parts(geometry, return_index=False)
     flat = [q for p in parts for q in shapely.get_parts(p)]
     return MultiPolygon([p for p in flat if p.geom_type == "Polygon" and p.area > 0])
+
+
+def split(geometry):
+    return list(shapely.get_parts(geometry))
 
 
 def simplify(shapes, tolerance):
@@ -232,6 +281,12 @@ def build(name, countries, continents, other):
     members = sorted(c for c in continents if continents[c] == name)
     codes = sorted(named)
     simple = simplify([named[c] for c in codes] + others, width / DETAIL)
+    # Small islands keep more detail, unless they share a border with something larger.
+    small = [i for i, c in enumerate(codes) if math.sqrt(named[c].area) < SPECK * width]
+    large = shapely.unary_union([named[c] for i, c in enumerate(codes) if i not in small] + others)
+    small = [i for i in small if not named[codes[i]].intersects(large)]
+    for i, detailed in zip(small, simplify([named[codes[i]] for i in small], width / SPECK_DETAIL)):
+        simple[i] = detailed
     clipped = [only_polygons(s.intersection(reach)) for s in simple]
     by_code = dict(zip(codes, clipped))
 
@@ -248,7 +303,7 @@ def build(name, countries, continents, other):
         bx0, by0, bx1, by1 = visible.bounds
         extent = max(bx1 - bx0, by1 - by0) / width
         size = math.sqrt(visible.area) / width
-        is_speck = size < 0.02
+        is_speck = size < SPECK
         # What the map zooms to: outlying islands count only if they are a fair share of
         # the country, or if it is all small islands.
         pieces = list(shapely.get_parts(visible))
@@ -278,7 +333,7 @@ def main():
     OUTPUT.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True) + "\n")
     for name, d in data.items():
         close_ups = [c for c, s in d["countries"].items() if "inset" in s]
-        print(f"{name}: {len(d['countries'])} countries, {len(close_ups)} with a close-up")
+        print(f"{name}: {len(d['countries'])} places, {len(close_ups)} with a close-up")
     print(f"{OUTPUT.relative_to(ROOT)}: {OUTPUT.stat().st_size / 1000:.0f} KB")
 
 
