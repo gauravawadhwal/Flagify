@@ -288,8 +288,9 @@ struct ContinentMapView: View {
     private func drawContinent(in context: GraphicsContext, camera: MapCamera, size: CGSize) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
+        guard scale > 0 else { return }
         // A little extra for the outlines and dots of countries just out of view.
-        let visible = camera.visibleRect(in: size.applying(CGAffineTransform(scaleX: 1.05, y: 1.05)))
+        let visible = camera.visibleRect(in: size).insetBy(dx: -8 / scale, dy: -8 / scale)
 
         for land in map.land where land.bounds.intersects(visible) {
             // Too small to make out.
