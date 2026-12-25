@@ -1,68 +1,5 @@
 import SwiftUI
 
-/// Which part of a continent's map is on screen. Kept apart from the view so the
-/// arithmetic can be tested.
-struct MapCamera: Equatable {
-    static let maxZoom: CGFloat = 8
-
-    /// 1 fits the whole continent.
-    private(set) var zoom: CGFloat = 1
-    /// The map point in the middle of the view.
-    private(set) var center: CGPoint
-    let mapSize: CGSize
-
-    init(mapSize: CGSize) {
-        self.mapSize = mapSize
-        center = CGPoint(x: mapSize.width / 2, y: mapSize.height / 2)
-    }
-
-    /// Points on screen per map unit.
-    func scale(in view: CGSize) -> CGFloat {
-        min(view.width / mapSize.width, view.height / mapSize.height) * zoom
-    }
-
-    func transform(in view: CGSize) -> CGAffineTransform {
-        let scale = scale(in: view)
-        return CGAffineTransform(
-            a: scale, b: 0, c: 0, d: scale,
-            tx: view.width / 2 - center.x * scale,
-            ty: view.height / 2 - center.y * scale
-        )
-    }
-
-    /// Zooms by `factor`, keeping whatever is under `anchor` (a view point) in place.
-    func zoomed(by factor: CGFloat, around anchor: CGPoint, in view: CGSize) -> MapCamera {
-        var camera = self
-        camera.zoom = min(max(zoom * factor, 1), Self.maxZoom)
-        let fixed = anchor.applying(transform(in: view).inverted())
-        let scale = camera.scale(in: view)
-        camera.center = CGPoint(
-            x: fixed.x + (view.width / 2 - anchor.x) / scale,
-            y: fixed.y + (view.height / 2 - anchor.y) / scale
-        )
-        return camera.clamped()
-    }
-
-    /// Moves the map with a finger that travelled `translation`.
-    func panned(by translation: CGSize, in view: CGSize) -> MapCamera {
-        let scale = scale(in: view)
-        var camera = self
-        camera.center.x -= translation.width / scale
-        camera.center.y -= translation.height / scale
-        return camera.clamped()
-    }
-
-    /// Keeps the continent in sight; at zoom 1 it is always centred.
-    private func clamped() -> MapCamera {
-        var camera = self
-        let slackX = mapSize.width / 2 * (1 - 1 / zoom)
-        let slackY = mapSize.height / 2 * (1 - 1 / zoom)
-        camera.center.x = min(max(center.x, mapSize.width / 2 - slackX), mapSize.width / 2 + slackX)
-        camera.center.y = min(max(center.y, mapSize.height / 2 - slackY), mapSize.height / 2 + slackY)
-        return camera
-    }
-}
-
 /// One moment of the glow around the country being asked. Kept apart from the view so
 /// the timing can be tested.
 struct TargetPulse: Equatable {
@@ -94,12 +31,17 @@ struct TargetPulse: Equatable {
 
 /// A continent with the current country lit up and the finished ones filled in.
 /// Drawn in the app rather than with MapKit, whose labels would give the answer away.
+///
+/// The map moves to each country by itself. A pinch, drag or double tap takes over until
+/// the next one.
 struct ContinentMapView: View {
     let map: ContinentMap
     /// Codes of the countries in this round; the rest are drawn as plain land.
     let pool: Set<String>
     let marks: [String: MapQuizModel.Mark]
     var target: Country?
+    /// Tells apart two questions in a row about the same country.
+    var questionNumber = 0
     /// Once answered, the target takes its mark's colour and stops glowing.
     var isAnswered = false
     /// False while another quiz is on screen, so the glow doesn't run unseen.
@@ -107,16 +49,23 @@ struct ContinentMapView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var camera: MapCamera
+    /// The move in progress, if the map is moving by itself.
+    @State private var flight: MapFlight?
+    /// Whether the map is on the current country, or on its way there.
+    @State private var isFollowing = true
     @State private var move: Move?
+    /// True when a new question came up under the finger: what is left of that gesture is ignored.
+    @State private var isMoveStale = false
     /// Resets itself when a gesture ends or is interrupted.
     @GestureState private var isGesturing = false
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
-         target: Country? = nil, isAnswered: Bool = false, isActive: Bool = true) {
+         target: Country? = nil, questionNumber: Int = 0, isAnswered: Bool = false, isActive: Bool = true) {
         self.map = map
         self.pool = pool
         self.marks = marks
         self.target = target
+        self.questionNumber = questionNumber
         self.isAnswered = isAnswered
         self.isActive = isActive
         _camera = State(initialValue: MapCamera(mapSize: map.size))
@@ -124,42 +73,39 @@ struct ContinentMapView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let transform = liveCamera(in: proxy.size).transform(in: proxy.size)
-            // Three layers, so the glow can move without redrawing the continent.
-            ZStack {
-                Canvas { context, _ in drawContinent(in: context, transform: transform) }
-                if let target, let shape = map.shapes[target.code] {
-                    let outline = TargetOutline(shape, transform: transform)
-                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in
-                        Canvas { context, _ in
-                            let pulse = isPulsing
-                                ? TargetPulse(at: timeline.date.timeIntervalSinceReferenceDate) : .still
-                            draw(outline, color: color(for: target.code), pulse: isAnswered ? nil : pulse, in: context)
-                        }
-                    }
-                    if let closeUp = shape.closeUp {
-                        Canvas { context, size in
-                            draw(closeUp, dot: shape.dot.applying(transform), highlight: color(for: target.code),
-                                 in: context, size: size, dots: map.shapes.filter { pool.contains($0.key) }
-                                    .map { $0.value.dot.applying(transform) })
-                        }
-                    }
-                }
+            let size = proxy.size
+            let settled = flight?.to ?? liveCamera(in: size)
+            TimelineView(.animation(paused: flight == nil)) { timeline in
+                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, size: size)
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
+            .onTapGesture(count: 2) { doubleTap(at: $0, in: size) }
+            .accessibilityElement()
+            .accessibilityLabel(target == nil
+                ? "Map of \(map.continent.rawValue)"
+                : "Map of \(map.continent.rawValue) with one country lit up")
+            .accessibilityIdentifier("continentMap")
+            .overlay(alignment: .bottomTrailing) { viewButton(in: size) }
+            .onAppear {
+                // A moment on the whole continent first, to show where the country is.
+                follow(in: size, after: 0.5)
+            }
+            .onChange(of: Question(number: questionNumber, target: target)) { follow(in: size) }
+            .onChange(of: size) { refit(in: size) }
             .onChange(of: isGesturing) {
                 guard !isGesturing else { return }
-                camera = liveCamera(in: proxy.size)
+                camera = liveCamera(in: size)
                 move = nil
+                isMoveStale = false
             }
-            .onTapGesture(count: 2) { location in
-                withAnimation(.snappy) {
-                    camera = camera.zoom > 1
-                        ? MapCamera(mapSize: map.size)
-                        : camera.zoomed(by: 3, around: location, in: proxy.size)
-                }
-            }
+        }
+        .task(id: flight) {
+            guard let flight else { return }
+            try? await Task.sleep(for: .seconds(max(flight.end.timeIntervalSinceNow, 0)))
+            guard !Task.isCancelled else { return }
+            camera = flight.to
+            self.flight = nil
         }
         .background(MapColors.water)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -167,15 +113,110 @@ struct ContinentMapView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
         )
-        .onChange(of: target) {
-            camera = MapCamera(mapSize: map.size)
-            move = nil
+    }
+
+    /// Three layers, so the glow can move without redrawing the continent.
+    /// - Parameter settled: Where the map will be once it stops moving. Decides how the
+    ///   target is marked, so that doesn't change on the way.
+    private func layers(camera: MapCamera, settled: MapCamera, size: CGSize) -> some View {
+        let transform = camera.transform(in: size)
+        let targetShape = target.flatMap { map.shapes[$0.code] }
+        let closeUp = targetShape.flatMap { Self.closeUp(for: $0, camera: settled, in: size) }
+        return ZStack {
+            Canvas { context, _ in drawContinent(in: context, camera: camera, size: size) }
+            if let target, let shape = targetShape {
+                let outline = TargetOutline(shape, transform: transform, settledScale: settled.scale(in: size))
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in
+                    Canvas { context, _ in
+                        let pulse = isPulsing
+                            ? TargetPulse(at: timeline.date.timeIntervalSinceReferenceDate) : .still
+                        draw(outline, color: color(for: target.code), pulse: isAnswered ? nil : pulse, in: context)
+                    }
+                }
+                if let closeUp {
+                    let place = settled.transform(in: size)
+                    let circle = Self.closeUpFrame(
+                        in: size, target: shape.dot.applying(place),
+                        dots: map.shapes.filter { pool.contains($0.key) }.map { $0.value.dot.applying(place) }
+                    )
+                    Canvas { context, _ in
+                        draw(closeUp, in: circle, dot: shape.dot.applying(transform),
+                             highlight: color(for: target.code), context: context)
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
-        .accessibilityElement()
-        .accessibilityLabel(target == nil
-            ? "Map of \(map.continent.rawValue)"
-            : "Map of \(map.continent.rawValue) with one country lit up")
-        .accessibilityIdentifier("continentMap")
+        .animation(.easeOut(duration: 0.25), value: closeUp == nil)
+    }
+
+    // MARK: - Moving to the country
+
+    private struct Question: Equatable {
+        let number: Int
+        let target: Country?
+    }
+
+    /// Where the map goes by itself: the current country and what is around it.
+    private func home(in size: CGSize) -> MapCamera {
+        guard let shape = target.flatMap({ map.shapes[$0.code] }) else { return MapCamera(mapSize: map.size) }
+        return MapCamera(framing: shape, on: map, in: size)
+    }
+
+    private func follow(in size: CGSize, after delay: TimeInterval = 0) {
+        isMoveStale = isGesturing
+        isFollowing = true
+        fly(to: home(in: size), in: size, after: delay)
+    }
+
+    private func fly(to destination: MapCamera, in size: CGSize, after delay: TimeInterval = 0) {
+        let current = flight?.camera(at: .now) ?? liveCamera(in: size)
+        move = nil
+        if reduceMotion || current == destination {
+            camera = destination
+            flight = nil
+        } else {
+            camera = current
+            flight = MapFlight(from: current, to: destination, start: .now.addingTimeInterval(delay))
+        }
+    }
+
+    /// Keeps the country in place when the map changes size, as it does for the keyboard.
+    private func refit(in size: CGSize) {
+        // Another mode on screen leaves this one no room.
+        guard isFollowing, size.width > 1, size.height > 1 else { return }
+        if flight != nil {
+            flight?.to = home(in: size)
+        } else {
+            camera = home(in: size)
+        }
+    }
+
+    /// Out to the whole continent, or back to the country.
+    @ViewBuilder
+    private func viewButton(in size: CGSize) -> some View {
+        if target != nil, !isFollowing || home(in: size).zoom > 1 {
+            Button {
+                if isFollowing {
+                    isFollowing = false
+                    fly(to: MapCamera(mapSize: map.size), in: size)
+                } else {
+                    follow(in: size)
+                }
+            } label: {
+                Image(systemName: isFollowing ? "arrow.down.right.and.arrow.up.left" : "scope")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(MapColors.highlight)
+                    .frame(width: 40, height: 40)
+                    .background(.regularMaterial, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(8)
+            .accessibilityLabel(isFollowing ? "Show the whole continent" : "Go to the lit-up country")
+            .accessibilityIdentifier("mapViewButton")
+        }
     }
 
     // MARK: - Gestures
@@ -195,11 +236,33 @@ struct ContinentMapView: View {
         }
     }
 
+    private func doubleTap(at location: CGPoint, in size: CGSize) {
+        let current = flight?.to ?? camera
+        if current.zoom > 1 {
+            isFollowing = false
+            fly(to: MapCamera(mapSize: map.size), in: size)
+        } else if home(in: size).zoom > 1 {
+            follow(in: size)
+        } else {
+            isFollowing = false
+            fly(to: current.zoomed(by: 3, around: location, in: size), in: size)
+        }
+    }
+
+    /// Stops the map where it is, so a finger can take over.
+    private func takeOver() {
+        if let flight { camera = flight.camera(at: .now) }
+        flight = nil
+        isFollowing = false
+    }
+
     private var zoomAndPan: some Gesture {
         MagnifyGesture()
             .simultaneously(with: DragGesture())
             .updating($isGesturing) { _, state, _ in state = true }
             .onChanged { value in
+                if isMoveStale { return }
+                if move == nil { takeOver() }
                 if let pinch = value.first {
                     move = .pinch(pinch.magnification, around: pinch.startLocation)
                 } else if let drag = value.second {
@@ -215,13 +278,22 @@ struct ContinentMapView: View {
     /// Whether the target is glowing with movement.
     private var isPulsing: Bool { isActive && !isAnswered && !reduceMotion }
 
-    /// Everything but the target.
-    private func drawContinent(in context: GraphicsContext, transform: CGAffineTransform) {
-        let land = map.land.applying(transform)
-        context.fill(land, with: .color(MapColors.otherLand))
-        context.stroke(land, with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
+    /// Everything but the target. Skips what is out of view, so it keeps up while moving.
+    private func drawContinent(in context: GraphicsContext, camera: MapCamera, size: CGSize) {
+        let transform = camera.transform(in: size)
+        let scale = camera.scale(in: size)
+        // A little extra for the outlines and dots of countries just out of view.
+        let visible = camera.visibleRect(in: size.applying(CGAffineTransform(scaleX: 1.05, y: 1.05)))
 
-        for (code, shape) in map.shapes where code != target?.code {
+        for land in map.land where land.bounds.intersects(visible) {
+            // Too small to make out.
+            if max(land.bounds.width, land.bounds.height) * scale < 0.7 { continue }
+            let path = land.path.applying(transform)
+            context.fill(path, with: .color(MapColors.otherLand))
+            context.stroke(path, with: .color(MapColors.border.opacity(0.4)), lineWidth: 0.5)
+        }
+
+        for (code, shape) in map.shapes where code != target?.code && shape.bounds.intersects(visible) {
             let color = color(for: code)
             // A grey border would swallow the colour of small islands.
             let outline = marks[code] == nil ? MapColors.border : shape.halo == nil ? .black.opacity(0.25) : color
@@ -232,9 +304,14 @@ struct ContinentMapView: View {
 
     /// A dot to draw on top of a country that is too small to see.
     private static func dot(for shape: ContinentMap.Shape, transform: CGAffineTransform) -> Path? {
-        guard shape.isSpeck else { return nil }
+        guard shape.size * transform.a < 4.2 else { return nil }
         let center = shape.dot.applying(transform)
         return Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
+    }
+
+    /// Whether a country is hard to spot at this scale, even lit up.
+    private static func isTiny(_ shape: ContinentMap.Shape, scale: CGFloat) -> Bool {
+        shape.size * scale < 12
     }
 
     private func fill(_ country: Path, dot: Path?, with color: Color, outline: Color, lineWidth: CGFloat,
@@ -256,10 +333,12 @@ struct ContinentMapView: View {
         /// What the glow surrounds: the halo if there is one, otherwise the country.
         var edge: Path { halo ?? country }
 
-        init(_ shape: ContinentMap.Shape, transform: CGAffineTransform) {
+        init(_ shape: ContinentMap.Shape, transform: CGAffineTransform, settledScale: CGFloat) {
             country = shape.path.applying(transform)
             dot = ContinentMapView.dot(for: shape, transform: transform)
-            halo = shape.halo.map {
+            let isScattered = shape.size < 0.25 * max(shape.focus.width, shape.focus.height)
+            let needsHalo = isScattered || ContinentMapView.isTiny(shape, scale: settledScale)
+            halo = !needsHalo ? nil : shape.halo.map {
                 let area = $0.applying(transform)
                 return area.union(area.strokedPath(StrokeStyle(lineWidth: 18, lineCap: .round, lineJoin: .round)))
             }
@@ -293,10 +372,8 @@ struct ContinentMapView: View {
     }
 
     /// The magnifying circle for a small country, joined to its place on the map.
-    private func draw(_ closeUp: ContinentMap.CloseUp, dot: CGPoint, highlight: Color,
-                      in context: GraphicsContext, size: CGSize, dots: [CGPoint]) {
-        let circle = Self.closeUpFrame(in: size, target: dot, dots: dots)
-
+    private func draw(_ closeUp: ContinentMap.CloseUp, in circle: CGRect, dot: CGPoint, highlight: Color,
+                      context: GraphicsContext) {
         var line = Path()
         line.move(to: dot)
         line.addLine(to: CGPoint(x: circle.midX, y: circle.midY))
@@ -320,14 +397,27 @@ struct ContinentMapView: View {
         context.stroke(edge, with: .color(highlight), lineWidth: 2.5)
     }
 
-    /// Picks the corner that hides the fewest countries, then the one farthest from the target.
+    /// The country's close-up, if it is still tiny with the map like this and the circle
+    /// would show it much larger.
+    static func closeUp(for shape: ContinentMap.Shape, camera: MapCamera, in size: CGSize) -> ContinentMap.CloseUp? {
+        let scale = camera.scale(in: size)
+        guard let closeUp = shape.closeUp, scale > 0, isTiny(shape, scale: scale),
+              closeUpDiameter(in: size) / closeUp.side >= 2 * scale else { return nil }
+        return closeUp
+    }
+
+    private static func closeUpDiameter(in size: CGSize) -> CGFloat {
+        min(max(min(size.width, size.height) * 0.38, 90), 200)
+    }
+
+    /// Picks the corner that hides the fewest countries, then the one farthest from the
+    /// target. The bottom right corner is left to the button.
     static func closeUpFrame(in size: CGSize, target: CGPoint, dots: [CGPoint]) -> CGRect {
-        let diameter = min(max(min(size.width, size.height) * 0.38, 90), 200)
+        let diameter = closeUpDiameter(in: size)
         let inset: CGFloat = 10
-        let corners = [inset, size.width - inset - diameter].flatMap { x in
-            [inset, size.height - inset - diameter].map { y in
-                CGRect(x: x, y: y, width: diameter, height: diameter)
-            }
+        let right = size.width - inset - diameter, bottom = size.height - inset - diameter
+        let corners = [(inset, inset), (inset, bottom), (right, inset)].map {
+            CGRect(x: $0.0, y: $0.1, width: diameter, height: diameter)
         }
         func distance(_ frame: CGRect, _ point: CGPoint) -> CGFloat {
             hypot(frame.midX - point.x, frame.midY - point.y)

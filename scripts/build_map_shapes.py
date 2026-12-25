@@ -29,6 +29,7 @@ OUTPUT = ROOT / "Flagify/Resources/MapShapes.json"
 EARTH_RADIUS = 6_371_000
 UNITS = 10_000        # map width, in output units
 INSET_UNITS = 1_000   # zoom-circle width, in output units
+DETAIL = 1_400        # simplification: larger keeps more of each border
 GROUP_DENSITY = 0.011  # how sparse an island group may be before a close-up crops it
 # Land is kept beyond the frame, enough to fill any card from this narrow to this wide.
 CARD_SHAPES = (0.6, 2.6)  # width / height
@@ -188,7 +189,7 @@ def main_group(parts):
     return bounds
 
 
-def inset(code, parts, named, others):
+def inset(code, parts, named, others, map_scale):
     """A close-up of a small country and whatever surrounds it, in its own square."""
     x0, y0, x1, y1 = main_group(parts)
     side = max(x1 - x0, y1 - y0) * 1.9
@@ -200,6 +201,7 @@ def inset(code, parts, named, others):
     clipped = [only_polygons(s.intersection(window)) for s in shapes]
     origin, scale = window.bounds[:2], INSET_UNITS / side
     return {
+        "side": round(side * map_scale),
         "country": rings(clipped[0], origin, scale),
         "land": [r for s in clipped[1:] for r in rings(s, origin, scale, smallest=4)],
     }
@@ -229,7 +231,7 @@ def build(name, countries, continents, other):
 
     members = sorted(c for c in continents if continents[c] == name)
     codes = sorted(named)
-    simple = simplify([named[c] for c in codes] + others, width / 800)
+    simple = simplify([named[c] for c in codes] + others, width / DETAIL)
     clipped = [only_polygons(s.intersection(reach)) for s in simple]
     by_code = dict(zip(codes, clipped))
 
@@ -247,18 +249,25 @@ def build(name, countries, continents, other):
         extent = max(bx1 - bx0, by1 - by0) / width
         size = math.sqrt(visible.area) / width
         is_speck = size < 0.02
-        entry = {"dot": dot, "rings": rings(by_code[code], origin, scale, smallest=0 if is_speck else 400)}
+        # What the map zooms to: outlying islands count only if they are a fair share of
+        # the country, or if it is all small islands.
+        pieces = list(shapely.get_parts(visible))
+        if not is_speck:
+            pieces = [p for p in pieces if p.area >= 0.03 * visible.area]
+        fx0, fy0, fx1, fy1 = MultiPolygon(pieces).bounds
+        entry = {"dot": dot, "rings": rings(by_code[code], origin, scale, smallest=0 if is_speck else 150),
+                 "size": max(1, round(size * UNITS)),
+                 "focus": [round((fx0 - x0) * scale), round((fy0 - y0) * scale),
+                           round((fx1 - x0) * scale), round((fy1 - y0) * scale)]}
         if is_speck:
             entry["halo"] = (rings(MultiPolygon([visible.convex_hull]).simplify(width / 1000), origin, scale) or [dot])[0]
-        if size < 0.012:
-            entry["speck"] = True
         if extent < 0.06 or size < 0.028:
-            entry["inset"] = inset(code, parts, named, others)
+            entry["inset"] = inset(code, parts, named, others, scale)
         shapes[code] = entry
 
     land = [r for code, s in by_code.items() if code not in members
-            for r in rings(s, origin, scale, smallest=1200)]
-    land += [r for s in clipped[len(codes):] for r in rings(s, origin, scale, smallest=1200)]
+            for r in rings(s, origin, scale, smallest=300)]
+    land += [r for s in clipped[len(codes):] for r in rings(s, origin, scale, smallest=300)]
     return {"height": round(height * scale), "countries": shapes, "land": land}
 
 

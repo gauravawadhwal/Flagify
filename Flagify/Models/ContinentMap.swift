@@ -38,18 +38,27 @@ struct ContinentMap {
     let continent: Continent
     let size: CGSize
     /// Land that isn't part of this continent's game: neighbours and territories.
-    let land: Path
+    let land: [Land]
     /// Outlines keyed by country code.
     let shapes: [String: Shape]
     /// The countries on this map, in alphabetical order.
     let countries: [Country]
 
+    /// One piece of land, with its bounds so that drawing can skip it when it's out of view.
+    struct Land {
+        let path: Path
+        let bounds: CGRect
+    }
+
     struct Shape {
         let path: Path
+        let bounds: CGRect
         /// A point on the country's largest piece of land.
         let dot: CGPoint
-        /// Too small to see on the whole map, so it is drawn as a dot too.
-        let isSpeck: Bool
+        /// The side of a square with the same area as the country.
+        let size: CGFloat
+        /// The part to zoom in on. Leaves out the outlying islands of larger countries.
+        let focus: CGRect
         /// For small or scattered countries: an area around every island, to mark the spot.
         let halo: Path?
         /// For small countries: a zoomed-in picture for the magnifying circle.
@@ -59,6 +68,8 @@ struct ContinentMap {
     /// A square, `CloseUp.width` units wide, centred on the country.
     struct CloseUp {
         static let width: CGFloat = 1_000
+        /// How wide the same square is on the map.
+        let side: CGFloat
         let country: Path
         let land: Path
     }
@@ -91,15 +102,22 @@ extension ContinentMap {
     private init(continent: Continent, file: FileMap) {
         self.continent = continent
         size = CGSize(width: Self.width, height: file.height)
-        land = Path(rings: file.land)
+        land = file.land.map {
+            let path = Path(rings: [$0])
+            return Land(path: path, bounds: path.boundingRect)
+        }
         shapes = file.countries.mapValues { entry in
-            Shape(
-                path: Path(rings: entry.rings),
+            let path = Path(rings: entry.rings)
+            return Shape(
+                path: path,
+                bounds: path.boundingRect,
                 dot: CGPoint(x: entry.dot[0], y: entry.dot[1]),
-                isSpeck: entry.speck ?? false,
+                size: entry.size,
+                focus: CGRect(x: entry.focus[0], y: entry.focus[1],
+                              width: entry.focus[2] - entry.focus[0], height: entry.focus[3] - entry.focus[1]),
                 halo: entry.halo.map { Path(rings: [$0]) },
                 closeUp: entry.inset.map {
-                    CloseUp(country: Path(rings: $0.country), land: Path(rings: $0.land))
+                    CloseUp(side: $0.side, country: Path(rings: $0.country), land: Path(rings: $0.land))
                 }
             )
         }
@@ -115,12 +133,15 @@ extension ContinentMap {
     private struct FileShape: Decodable {
         let rings: [[Int]]
         let dot: [Int]
-        let speck: Bool?
+        let size: CGFloat
+        /// Left, top, right, bottom.
+        let focus: [Int]
         let halo: [Int]?
         let inset: FileCloseUp?
     }
 
     private struct FileCloseUp: Decodable {
+        let side: CGFloat
         let country: [[Int]]
         let land: [[Int]]
     }
