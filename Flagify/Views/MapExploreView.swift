@@ -24,7 +24,11 @@ struct MapExploreView: View {
             HStack {
                 MapBackButton(title: map.continent.rawValue, hint: "Goes back to the continents", action: close)
                 Spacer()
+<<<<<<< HEAD
                 DifficultyButton(difficulty: $difficulty, caption: { $0.caption(for: subject) })
+=======
+                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+>>>>>>> origin/main
             }
             subjectPicker
             ContinentMapView(
