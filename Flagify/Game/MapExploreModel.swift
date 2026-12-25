@@ -10,10 +10,13 @@ final class MapExploreModel {
     private(set) var selected: Country?
     /// Counts the taps on places, so that tapping the same one again moves back to it.
     private(set) var selectionNumber = 0
+    /// Whether the capital of the lit-up place was asked for while the names are hidden.
+    private(set) var isCapitalRevealed = false
 
     func open(_ map: ContinentMap) {
         self.map = map
         selected = nil
+        isCapitalRevealed = false
         selectionNumber = 0
     }
 
@@ -21,11 +24,17 @@ final class MapExploreModel {
     func close() {
         map = nil
         selected = nil
+        isCapitalRevealed = false
     }
 
     /// Lights up a country or territory, or none for a tap on the sea.
     func select(_ country: Country?) {
         selected = country
+        isCapitalRevealed = false
         if country != nil { selectionNumber += 1 }
+    }
+
+    func revealCapital() {
+        isCapitalRevealed = selected != nil
     }
 }

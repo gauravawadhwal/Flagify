@@ -1,6 +1,7 @@
 import XCTest
 @testable import Flagify
 
+@MainActor
 final class CapitalTests: XCTestCase {
     private static let maps = ContinentMap.loadAll()
 
@@ -11,6 +12,9 @@ final class CapitalTests: XCTestCase {
     func testEveryCountryHasOneCapital() {
         XCTAssertEqual(Set(Capital.all.map(\.code)).count, Capital.all.count, "Found a duplicate code")
         for country in Country.all { XCTAssertNotNil(country.capital, country.name) }
+        let without = Country.territories.filter { $0.capital == nil }.map(\.code)
+        XCTAssertEqual(Set(without), ["eh", "gi", "hk", "mo", "tk"])
+        XCTAssertTrue(Country.territories.allSatisfy { $0.capital?.isAsked != true })
     }
 
     func testCapitalsAreWellFormed() {
@@ -67,9 +71,8 @@ final class CapitalTests: XCTestCase {
 
     func testOptionsAreFourDifferentCitiesWithTheCapital() {
         for map in Self.maps.values {
-            let countries = Country.all.filter { map.shapes[$0.code] != nil }
             for difficulty in [Difficulty.easy, .normal] {
-                let pool = CapitalQuestion.pool(from: Country.mapPool(from: countries, difficulty: difficulty))
+                let pool = CapitalQuestion.pool(from: Country.mapPool(from: map.places, difficulty: difficulty))
                 for target in pool {
                     let options = CapitalQuestion.makeOptions(for: target, pool: pool, map: map,
                                                               includesBigCity: difficulty != .easy)
@@ -114,5 +117,131 @@ final class CapitalTests: XCTestCase {
         for (text, code) in rejected {
             XCTAssertFalse(CapitalQuestion.matchesTyped(text, country: country(code)), text)
         }
+    }
+
+    // MARK: - Stars and names on the map
+
+    func testStarsAndNamesNeverOverlapOrLeaveTheMap() {
+        let style = MapLabelStyle()
+        let reach = CapitalStar.radius - 0.1
+        for view in [CGSize(width: 353, height: 440), CGSize(width: 335, height: 270)] {
+            for map in Self.maps.values {
+                let whole = MapCamera(map).scale(in: view)
+                let labels = CapitalLabels.place(on: map, wholeScale: whole, measure: style.measure)
+                for step in 0...20 {
+                    let scale = whole * pow(map.maxZoom, CGFloat(step) / 20)
+                    let transform = CGAffineTransform(scaleX: scale, y: scale)
+                    let edge = CGRect(x: 0, y: 0, width: map.size.width * scale, height: map.size.height * scale)
+                        .insetBy(dx: -1, dy: -1)
+                    let stars = labels.stars.filter { $0.value <= scale }.map { code, _ in
+                        let center = Capital.dots[code]!.point.applying(transform)
+                        return (code: code, frame: CGRect(x: center.x - reach, y: center.y - reach,
+                                                          width: 2 * reach, height: 2 * reach))
+                    }
+                    let names = labels.names.filter { $0.value.minScale <= scale }
+                        .map { (code: $0.key, frame: $0.value.frame(transform).insetBy(dx: 0.1, dy: 0.1)) }
+                    for name in names { XCTAssertTrue(edge.contains(name.frame), "\(name.code) is cut off") }
+                    XCTAssertTrue(Set(names.map(\.code)).isSubset(of: stars.map(\.code)), "a name without its star")
+                    let all = stars + names
+                    for (index, one) in all.enumerated() {
+                        for other in all[..<index] {
+                            XCTAssertFalse(one.frame.intersects(other.frame), "\(one.code) is on \(other.code)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testNearlyEveryCapitalShowsWhenZoomedIn() {
+        let style = MapLabelStyle()
+        for map in Self.maps.values {
+            let whole = MapCamera(map).scale(in: CGSize(width: 353, height: 440))
+            let labels = CapitalLabels.place(on: map, wholeScale: whole, measure: style.measure)
+            func count(_ zoom: CGFloat) -> Int { labels.names.values.filter { $0.minScale <= whole * zoom * 1.001 }.count }
+            XCTAssertGreaterThanOrEqual(count(1), 5, map.continent.rawValue)
+            // Rome and Vatican City, or Kinshasa and Brazzaville, never come apart.
+            XCTAssertGreaterThanOrEqual(count(map.maxZoom), labels.names.count - 2, map.continent.rawValue)
+        }
+    }
+
+    func testTheNameOfTheLitUpCapitalKeepsClear() {
+        let view = CGRect(x: 0, y: 0, width: 300, height: 300), size = CGSize(width: 60, height: 12)
+        func center(_ star: CGPoint, clearOf taken: [CGRect] = []) -> CGPoint? {
+            CapitalStar.nameCenter(besides: star, size: size, clearOf: taken) { view.contains($0) }
+        }
+        XCTAssertGreaterThan(center(CGPoint(x: 150, y: 150))!.x, 150)
+        XCTAssertLessThan(center(CGPoint(x: 290, y: 150))!.x, 290, "it would leave the map on the right")
+        let right = CGRect(x: 160, y: 140, width: 80, height: 20)
+        XCTAssertLessThan(center(CGPoint(x: 150, y: 150), clearOf: [right])!.x, 150)
+        XCTAssertNil(center(CGPoint(x: 150, y: 150), clearOf: [view]))
+    }
+
+    // MARK: - A round
+
+    private func game(_ continent: Continent, _ difficulty: Difficulty = .normal) -> MapQuizModel {
+        let model = MapQuizModel(difficulty: difficulty)
+        model.start(Self.maps[continent]!, about: .capitals)
+        return model
+    }
+
+    func testRoundAsksForCapitalsOfCountriesOnly() {
+        let model = game(.southAmerica)
+        XCTAssertEqual(model.pool.count, 12, "French Guiana and the Falklands are left out")
+        XCTAssertFalse(model.hasTerritories)
+        XCTAssertTrue(model.options.isEmpty)
+        while let target = model.target {
+            XCTAssertEqual(model.cityOptions.count, 4)
+            model.choose(city: target.capital!.name)
+            XCTAssertEqual(model.wasCorrect, true)
+            model.next()
+        }
+        XCTAssertTrue(model.isFinished)
+        XCTAssertEqual(model.firstTryCount, 12)
+        model.playAgain()
+        XCTAssertEqual(model.subject, .capitals)
+        XCTAssertEqual(model.pool.count, 12)
+    }
+
+    func testMissedCapitalComesBack() {
+        let model = game(.southAmerica)
+        while model.target?.code != "br" {
+            model.choose(city: model.target!.capital!.name)
+            model.next()
+        }
+        model.choose(city: "São Paulo")
+        XCTAssertEqual(model.wasCorrect, false)
+        XCTAssertTrue(model.pickedBigCity)
+        XCTAssertEqual(model.marks["br"], .missed)
+        model.next()
+        XCTAssertFalse(model.pickedBigCity)
+        XCTAssertNil(model.selectedCity)
+    }
+
+    func testTypedCapitals() {
+        let model = game(.europe, .hard)
+        XCTAssertTrue(model.cityOptions.isEmpty)
+        let first = model.target!
+        model.submit(first.capital!.name.lowercased())
+        XCTAssertEqual(model.marks[first.code], .firstTry)
+        model.next()
+        let second = model.target!
+        model.submit(second.name + " Atlantis")
+        XCTAssertEqual(model.marks[second.code], .missed)
+    }
+
+    // MARK: - Looking around
+
+    func testRevealingACapitalLastsUntilTheNextTap() {
+        let map = Self.maps[.southAmerica]!
+        let model = MapExploreModel()
+        model.open(map)
+        model.revealCapital()
+        XCTAssertFalse(model.isCapitalRevealed, "nothing is lit up")
+        model.select(map.places[0])
+        model.revealCapital()
+        XCTAssertTrue(model.isCapitalRevealed)
+        model.select(map.places[1])
+        XCTAssertFalse(model.isCapitalRevealed)
     }
 }

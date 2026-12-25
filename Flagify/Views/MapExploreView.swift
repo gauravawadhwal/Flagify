@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A continent to look around on: tap a country or territory to see its name and flag, or
-/// play the quiz from here.
+/// A continent to look around on: tap a country or territory to see its name, flag and
+/// capital, or play the quiz from here.
 struct MapExploreView: View {
     let map: ContinentMap
     let model: MapExploreModel
@@ -9,6 +9,8 @@ struct MapExploreView: View {
     let quizPool: [Country]
     let isActive: Bool
     @Binding var difficulty: Difficulty
+    /// Chooses what the map shows as well as what the quiz asks.
+    @Binding var subject: MapSubject
     let play: () -> Void
     let close: () -> Void
 
@@ -22,11 +24,13 @@ struct MapExploreView: View {
             HStack {
                 MapBackButton(title: map.continent.rawValue, hint: "Goes back to the continents", action: close)
                 Spacer()
-                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+                DifficultyButton(difficulty: $difficulty, caption: { $0.caption(for: subject) })
             }
+            subjectPicker
             ContinentMapView(
                 map: map, pool: Set(map.places.map(\.code)), marks: [:],
                 target: model.selected, questionNumber: model.selectionNumber, isActive: isActive,
+                capitals: CapitalMarks(showsAll: subject == .capitals, namesTarget: !hidesCapital),
                 atlas: .init(showsNames: showsNames) { country in
                     withAnimation(.snappy) { model.select(country) }
                 }
@@ -41,6 +45,19 @@ struct MapExploreView: View {
         .fullScreenCover(item: $openFlag) { detail in
             FlagDetailView(detail: detail)
         }
+    }
+
+    private var subjectPicker: some View {
+        Picker("Show", selection: $subject.animation(.snappy)) {
+            ForEach(MapSubject.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("subjectPicker")
+    }
+
+    /// Whether the capital of the lit-up place is still a question.
+    private var hidesCapital: Bool {
+        subject == .capitals && !showsNames && !model.isCapitalRevealed && model.selected?.capital != nil
     }
 
     private var namesButton: some View {
@@ -62,7 +79,17 @@ struct MapExploreView: View {
     /// The lit-up place. Always the same height, so the map doesn't change size.
     private var card: some View {
         ZStack {
-            if let country = model.selected, country.flagImage == nil {
+            if let country = model.selected, hidesCapital {
+                Button {
+                    withAnimation(.snappy) { model.revealCapital() }
+                } label: {
+                    details(of: country)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(country.fullName)
+                .accessibilityHint("Shows the capital")
+                .accessibilityIdentifier("countryCard")
+            } else if let country = model.selected, country.flagImage == nil {
                 details(of: country)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("countryCard")
@@ -73,12 +100,12 @@ struct MapExploreView: View {
                     details(of: country)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel([country.fullName, country.territory?.status].compactMap { $0 }
-                    .joined(separator: ", "))
+                .accessibilityLabel([country.fullName, country.capital.map { "capital \($0.name)" }, remark(on: country)]
+                    .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityHint("Opens the flag full size")
                 .accessibilityIdentifier("countryCard")
             } else {
-                Label("Tap a place to see its name and flag", systemImage: "hand.tap")
+                Label(subject == .capitals ? "Tap a place to see its capital" : "Tap a place to see its name and flag", systemImage: "hand.tap")
                     .font(.subheadline)
                     .foregroundStyle(Color.quietText)
                     .multilineTextAlignment(.center)
@@ -86,7 +113,7 @@ struct MapExploreView: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
-        .frame(height: 72)
+        .frame(height: 84)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
@@ -102,18 +129,30 @@ struct MapExploreView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(country.fullName)
                     .font(.title3.bold())
-                    .lineLimit(country.isTerritory ? 1 : 2)
+                    .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                if let territory = country.territory {
-                    Text(territory.status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+                if hidesCapital {
+                    Text("Capital? Tap to check")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MapColors.highlight)
+                } else {
+                    if let capital = country.capital {
+                        Label(capital.name, systemImage: "star.fill")
+                            .labelStyle(CapitalLabelStyle())
+                    }
+                    if let remark = remark(on: country) {
+                        Text(remark)
+                            .font(.caption)
+                            .foregroundStyle(Color.quietText)
+                            .lineLimit(country.capital == nil ? 2 : 1)
+                            .minimumScaleFactor(0.7)
+                    }
                 }
             }
+            // The card keeps its height, so the largest text sizes have to stop somewhere.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             Spacer(minLength: 0)
-            if country.flagImage != nil {
+            if country.flagImage != nil, !hidesCapital {
                 Image(systemName: "plus.magnifyingglass")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -123,8 +162,15 @@ struct MapExploreView: View {
         .contentShape(Rectangle())
     }
 
+    /// How a territory is governed, or what is unusual about a capital.
+    private func remark(on country: Country) -> String? {
+        let status = country.territory?.status, note = country.capital?.note
+        return subject == .capitals ? note ?? status : status ?? note
+    }
+
     private var playButton: some View {
-        let kind = quizPool.contains(where: \.isTerritory) ? "places" : "countries"
+        let kind = subject == .capitals ? "capitals"
+            : quizPool.contains(where: \.isTerritory) ? "places" : "countries"
         return Button(action: play) {
             Label("Play \(quizPool.count) \(kind)", systemImage: "play.fill")
                 .font(.headline)
@@ -135,8 +181,22 @@ struct MapExploreView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(MapColors.highlight)
-        .accessibilityHint("Names each place as it lights up")
+        .accessibilityHint(subject == .capitals ? "Asks for the capital of each country" : "Names each place as it lights up")
         .accessibilityIdentifier("playButton")
+    }
+}
+
+/// A small star before the capital's name, as on the map.
+private struct CapitalLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(MapColors.highlight)
     }
 }
 
