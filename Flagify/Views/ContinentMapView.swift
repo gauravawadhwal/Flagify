@@ -396,8 +396,10 @@ struct ContinentMapView: View {
         var targetFrame = CGRect.null
         if let target, let label = labels[target.code], let shape = map.shapes[target.code] {
             var center = label.center(transform)
-            if label.offset == .zero, shape.size * scale < label.size.width {
+            var isOnTop = label.offset == .zero
+            if isOnTop, shape.size * scale < label.size.width {
                 // The name would hide the country, so it goes underneath.
+                isOnTop = false
                 center = CGPoint(x: shape.focus.midX, y: shape.focus.maxY).applying(transform)
                 center.y += label.size.height / 2 + 6
             }
@@ -408,7 +410,11 @@ struct ContinentMapView: View {
             }
             targetFrame = CGRect(x: center.x - label.size.width / 2, y: center.y - label.size.height / 2,
                                  width: label.size.width, height: label.size.height)
-            labelStyle.draw(label, at: center, opacity: 1, in: context)
+            if isOnTop {
+                labelStyle.draw(label, at: center, color: .white, edge: MapColors.highlight, in: context)
+            } else {
+                labelStyle.draw(label, at: center, in: context)
+            }
         }
         guard atlas?.showsNames == true else { return }
         for (code, label) in labels where code != target?.code && label.minScale <= scale * 1.001 {

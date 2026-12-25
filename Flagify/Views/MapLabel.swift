@@ -155,19 +155,20 @@ struct MapLabelStyle {
         return CGSize(width: ceil(widths.max() ?? 0) + 4, height: ceil(lineHeight * CGFloat(lines.count)))
     }
 
-    /// Draws a name with an edge in the background colour, so borders don't run into it.
-    func draw(_ label: MapLabel, at center: CGPoint, opacity: Double, in context: GraphicsContext) {
+    /// Draws a name with an edge in the background's colour, so borders don't run into it.
+    func draw(_ label: MapLabel, at center: CGPoint, opacity: Double = 1, color: Color = .primary,
+              edge: Color = MapColors.nameEdge, in context: GraphicsContext) {
         var context = context
         context.opacity = opacity
         let top = center.y - lineHeight * CGFloat(label.lines.count - 1) / 2
         for (index, line) in label.lines.enumerated() {
             let point = CGPoint(x: center.x, y: top + lineHeight * CGFloat(index))
-            let edge = context.resolve(Text(line).font(font).foregroundColor(MapColors.nameEdge))
+            let outline = context.resolve(Text(line).font(font).foregroundColor(edge))
             let corners: [(CGFloat, CGFloat)] = [(-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8), (0.8, 0.8)]
             for (x, y) in corners {
-                context.draw(edge, at: CGPoint(x: point.x + x, y: point.y + y))
+                context.draw(outline, at: CGPoint(x: point.x + x, y: point.y + y))
             }
-            context.draw(context.resolve(Text(line).font(font).foregroundColor(.primary)), at: point)
+            context.draw(context.resolve(Text(line).font(font).foregroundColor(color)), at: point)
         }
     }
 }
