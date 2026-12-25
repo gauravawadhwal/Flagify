@@ -55,7 +55,8 @@ final class CapitalTests: XCTestCase {
                 let ring = stride(from: 0.0, to: 360, by: 30).map { angle in
                     CGPoint(x: dot.point.x + 20 * cos(angle * .pi / 180), y: dot.point.y + 20 * sin(angle * .pi / 180))
                 }
-                let isNear = hypot(dot.point.x - shape.dot.x, dot.point.y - shape.dot.y) <= 60
+                // An atoll can be thinner than the gaps in the ring.
+                let isNear = shape.distance(to: dot.point) <= 20
                 XCTAssertTrue(isNear || ([dot.point] + ring).contains(where: shape.contains), capital.name)
 
                 if let closeUp = dot.closeUp {
