@@ -72,32 +72,42 @@ struct MapQuizView: View {
     // MARK: - Choosing a continent
 
     private var continentPicker: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                GameHeader(
-                    title: "Pick a continent", subtitle: "Look around, then name every place",
-                    difficulty: $difficulty, caption: \.mapCaption
-                )
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                    ForEach(Continent.allCases) { continent in
-                        Button {
-                            if let map = maps[continent] {
-                                withAnimation(.snappy) { explore.open(map) }
-                            }
-                        } label: {
-                            tile(continent)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(maps.isEmpty)
-                    }
-                }
+        // The largest outlines that leave every tile clear of the tab bar. With very large
+        // text none do, and it scrolls.
+        ViewThatFits(in: .vertical) {
+            ForEach([116, 92, 76, 62, 50] as [CGFloat], id: \.self) { height in
+                continents(outlineHeight: height)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
-            .padding(.bottom, 8)
+            ScrollView { continents(outlineHeight: 92) }
+                .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
     }
 
-    private func tile(_ continent: Continent) -> some View {
+    private func continents(outlineHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GameHeader(
+                title: "Pick a continent", subtitle: "Look around, then name every place",
+                difficulty: $difficulty, caption: \.mapCaption
+            )
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                ForEach(Continent.allCases) { continent in
+                    Button {
+                        if let map = maps[continent] {
+                            withAnimation(.snappy) { explore.open(map) }
+                        }
+                    } label: {
+                        tile(continent, outlineHeight: outlineHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(maps.isEmpty)
+                }
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func tile(_ continent: Continent, outlineHeight: CGFloat) -> some View {
         VStack(spacing: 6) {
             Group {
                 if let map = maps[continent] {
@@ -110,12 +120,12 @@ struct MapQuizView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 92)
+            .frame(height: outlineHeight)
             Text(continent.rawValue).font(.headline)
             Text(maps[continent].map(counts) ?? " \n ")
                 .font(.caption)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietText)
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -185,7 +195,7 @@ struct MapQuizView: View {
                 // Always there, so the map doesn't change size.
                 Text(territoryNote)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("territoryNote")
@@ -312,7 +322,7 @@ struct MapQuizView: View {
             VStack(spacing: 4) {
                 Text("\(map.continent.rawValue) complete! 🎉").font(.title2.bold())
                 Text("\(model.firstTryCount) of \(model.pool.count) right first time")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
             }
             ContinentMapView(map: map, pool: Set(model.pool.map(\.code)), marks: model.marks)
 

@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension Color {
+    /// Small print. The system's secondary colour is too faint for it in light mode,
+    /// most of all on a tinted background or a card.
+    static let quietText = Color.primary.opacity(0.65)
+}
+
 /// The flag being asked, on its card. It takes whatever height is left on the screen,
 /// within limits.
 struct FlagCard: View {
