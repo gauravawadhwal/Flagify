@@ -255,7 +255,7 @@ struct MapQuizView: View {
                 // Always there, so the map doesn't change size.
                 Text(territoryNote)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("territoryNote")
