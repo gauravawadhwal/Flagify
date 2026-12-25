@@ -8,6 +8,7 @@ struct MapExploreView: View {
     /// How many countries the quiz asks about at the chosen difficulty.
     let quizCount: Int
     let isActive: Bool
+    @Binding var difficulty: Difficulty
     let play: () -> Void
     let close: () -> Void
 
@@ -31,7 +32,10 @@ struct MapExploreView: View {
                 }
             )
             card
-            playButton
+            HStack(spacing: 10) {
+                playButton
+                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+            }
         }
         .padding(.bottom, 8)
         .fullScreenCover(item: $openFlag) { detail in
@@ -101,8 +105,10 @@ struct MapExploreView: View {
 
     private var playButton: some View {
         Button(action: play) {
-            Label("Play with \(quizCount) countries", systemImage: "play.fill")
+            Label("Play \(quizCount) countries", systemImage: "play.fill")
                 .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
         }

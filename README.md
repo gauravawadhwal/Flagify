@@ -11,9 +11,9 @@ A crisp little iOS app for learning the flags of the world. Three ways to play:
 - **Map** — pick a continent and look around: tap a country to see its name and flag. Then
   play, and name each country as it lights up until the whole map is filled in.
 
-Pick a difficulty (**Easy / Normal / Hard**) that applies to every mode. It covers all
-**197 sovereign countries**, and the flag images are bundled in the app, so it works
-fully offline.
+Each mode is a tab. The button at the top right sets the difficulty (**Easy / Normal /
+Hard**) for all of them. The app covers all **197 sovereign countries**, and the flag
+images are bundled in, so it works fully offline.
 
 Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
 
@@ -63,7 +63,7 @@ Flagify/
 │   ├── Speech/SpeechRecognizer.swift  # Speech framework wrapper (protocol-based)
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
 │   │                              # MapQuizView, MapExploreView, ContinentMapView, MapCamera,
-│   │                              # MapLabel, FlagDetailView
+│   │                              # MapLabel, FlagDetailView, GameHeader, GameStyles
 │   ├── Resources/MapShapes.json   # Country outlines — generated, don't edit by hand
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests
