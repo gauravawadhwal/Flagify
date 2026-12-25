@@ -66,9 +66,9 @@ final class MapExploreTests: XCTestCase {
         let africa = maps[.africa]!
         let scale = MapCamera(mapSize: africa.size).scale(in: views[0])
         XCTAssertNil(africa.country(at: CGPoint(x: 1_500, y: 7_500), scale: scale), "the South Atlantic")
-        let spain = CGPoint(x: 3_000, y: 300)
-        XCTAssertTrue(africa.land.contains { $0.path.contains(spain) })
-        XCTAssertNil(africa.country(at: spain, scale: scale))
+        let westernSahara = CGPoint(x: 1_850, y: 1_550)
+        XCTAssertTrue(africa.land.contains { $0.path.contains(westernSahara) })
+        XCTAssertNil(africa.country(at: westernSahara, scale: scale))
     }
 
     // MARK: - Names
@@ -105,6 +105,10 @@ final class MapExploreTests: XCTestCase {
             let labels = MapLabel.place(on: map, wholeScale: whole, measure: style.measure)
             func count(_ zoom: CGFloat) -> Int { labels.values.filter { $0.minScale <= whole * zoom * 1.001 }.count }
             XCTAssertGreaterThanOrEqual(count(1), 4, map.continent.rawValue)
+            // Oceania is mostly sea, so there may be room for all of it from the start.
+            if map.continent != .oceania {
+                XCTAssertGreaterThan(count(MapCamera.maxZoom), count(1), map.continent.rawValue)
+            }
             XCTAssertGreaterThanOrEqual(count(MapCamera.maxZoom), map.countries.count - 3, map.continent.rawValue)
         }
     }
