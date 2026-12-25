@@ -89,7 +89,7 @@ struct ContinentMapView: View {
             .overlay(alignment: .bottomTrailing) { viewButton(settled: settled, in: size) }
             .onAppear {
                 // A moment on the whole continent first, to show where the country is.
-                follow(in: size, after: 0.5)
+                follow(in: size, after: 0.5 * demoSlow)
             }
             .onChange(of: Question(number: questionNumber, target: target)) { follow(in: size) }
             .onChange(of: size) { refit(in: size) }
@@ -133,7 +133,7 @@ struct ContinentMapView: View {
                 TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in
                     Canvas { context, _ in
                         let pulse = isPulsing
-                            ? TargetPulse(at: timeline.date.timeIntervalSinceReferenceDate) : .still
+                            ? TargetPulse(at: timeline.date.timeIntervalSinceReferenceDate / demoSlow) : .still
                         draw(outline, color: color(for: target.code), pulse: isAnswered ? nil : pulse, in: context)
                     }
                 }

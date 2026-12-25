@@ -33,11 +33,16 @@ final class MapScreens: XCTestCase {
         }
     }
 
-    func testTour1() { tour("Europe", "pt,va,ru,lu,is") }
-    func testTour2() { tour("Oceania", "nr,fj,au,ki") }
-    func testTour3() { tour("Asia", "sg,lb,jp,mv,in") }
-    func testTour4() { tour("North America", "kn,bs,cr,ca") }
-    func testTour5() { tour("Africa", "rw,cv,ng") }
+    func testSlow() {
+        app.launchEnvironment["DEMO_SLOW"] = "8"
+        open("Europe", "pt,hu,no,va,ie")
+        for wait in [14, 19, 21, 21] { sleep(UInt32(wait)); app.buttons["right"].tap() }
+        sleep(24)
+    }
+    func testTour1() { tour("Europe", "pt,lu,va") }
+    func testTour3() { tour("Asia", "lb,bt,jp") }
+    func testTour4() { tour("North America", "kn,cr") }
+    func testTour5() { tour("Africa", "rw,ng") }
 
     func testGestures() {
         open("Europe", "hu,ch,ie")

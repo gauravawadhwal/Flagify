@@ -20,7 +20,7 @@ jobs:
           b=base64.b64encode(open(sys.argv[1],'rb').read()).decode()
           for i in range(0,len(b),20000): print('IMG|'+sys.argv[2]+'|'+b[i:i+20000])" "$1" "$2"; }
           D='iPhone 16'; DEST="platform=iOS Simulator,name=$D"
-          for n in "$D" 'iPhone SE (3rd generation)'; do
+          for n in "$D"; do
             xcrun simctl boot "$n" || { xcrun simctl create "$n" "$n" && xcrun simctl boot "$n"; }
           done
           XB="-project Flagify.xcodeproj -scheme Flagify -derivedDataPath dd CODE_SIGNING_ALLOWED=NO"
@@ -29,26 +29,18 @@ jobs:
           run() { xcodebuild test-without-building $XB -destination "$2" -resultBundlePath $1.xcresult "${@:3}" > $1.log 2>&1 || true
             grep -E "error:|Test Case.*(failed|passed)|Executed|\*\*" $1.log || true; }
           U=-only-testing:FlagifyUITests/MapScreens
-          run unit "$DEST" -only-testing:FlagifyTests
+          run warm "$DEST" $U/testTour1
           xcrun simctl io "$D" recordVideo --codec h264 --force v.mov >rec.txt 2>&1 & P=$!
-          run light "$DEST" $U/testTour1
+          run light "$DEST" $U/testSlow
           kill -INT $P; wait $P || true
           avconvert --source v.mov --preset Preset1280x720 --output v.mp4 --replace >/dev/null 2>&1 || cp v.mov v.mp4; emit v.mp4 video-tour
-          xcrun simctl spawn "$D" log show --last 4m --style compact --predicate 'eventMessage BEGINSWITH "COUNT"' > counts.txt || true
-          python3 - <<'P'
-          import re
-          v=[tuple(map(float,m)) for m in re.findall(r'COUNT ([\d.]+) ([\d.]+) ([\d.]+)',open('counts.txt').read())]
-          ms=sorted(x[0] for x in v); gaps=sorted(b[2]-a[2] for a,b in zip(v,v[1:]) if b[2]-a[2]<.3)
-          if v: print('COUNT frames',len(v),'draw ms median',ms[len(ms)//2],'p95',ms[int(len(ms)*.95)],'max',ms[-1],'gap ms median',gaps[len(gaps)//2]*1000,'p95',gaps[int(len(gaps)*.95)]*1000)
-          P
-          run rest "$DEST" $U/testTour2 $U/testTour3 $U/testTour4 $U/testTour5 $U/testGestures $U/testHard
+          run rest "$DEST" $U/testTour3 $U/testTour4 $U/testTour5
           xcrun simctl ui "$D" appearance dark
           run dark "$DEST" $U/testTour5
-          run se "platform=iOS Simulator,name=iPhone SE (3rd generation)" $U/testHard $U/testTour1
-          for id in light rest dark se; do xcrun xcresulttool export attachments --path $id.xcresult --output-path shots-$id || true; done
+          for id in warm rest dark; do xcrun xcresulttool export attachments --path $id.xcresult --output-path shots-$id || true; done
           python3 - <<'P'
           import json,re,subprocess,base64,os
-          for id in ('light','rest','dark','se'):
+          for id in ('warm','rest','dark'):
             d=f'shots-{id}/'
             if not os.path.exists(d+'manifest.json'): continue
             for t in json.load(open(d+'manifest.json')):

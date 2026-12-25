@@ -34,7 +34,7 @@ struct MapQuizView: View {
         .task(id: model.wasCorrect) {
             // Right answers move on by themselves; after a miss there is a name to read first.
             guard model.wasCorrect == true else { return }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(1 * demoSlow))
             if !Task.isCancelled { advance() }
         }
         .onChange(of: isActive) { focusFieldIfNeeded() }

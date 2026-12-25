@@ -1,5 +1,7 @@
 import SwiftUI
 
+let demoSlow = Double(ProcessInfo.processInfo.environment["DEMO_SLOW"] ?? "1")!
+
 /// Which part of a continent's map is on screen. Kept apart from the view so the
 /// arithmetic can be tested.
 struct MapCamera: Equatable {
@@ -119,7 +121,7 @@ struct MapFlight: Equatable {
         self.from = from
         self.to = to
         self.start = start
-        duration = 0.8 + 0.5 * Self.distance(from, to)
+        duration = (0.8 + 0.5 * Self.distance(from, to)) * demoSlow
     }
 
     var end: Date { start.addingTimeInterval(duration) }
