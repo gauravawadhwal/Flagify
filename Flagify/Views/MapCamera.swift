@@ -1,7 +1,5 @@
 import SwiftUI
 
-let demoSlow = Double(ProcessInfo.processInfo.environment["DEMO_SLOW"] ?? "1")!
-
 /// Which part of a continent's map is on screen. Kept apart from the view so the
 /// arithmetic can be tested.
 struct MapCamera: Equatable {
@@ -51,6 +49,18 @@ struct MapCamera: Equatable {
         }
         // A slight zoom only cuts off the edges of the continent.
         if closest.zoom >= 1.25 { self = closest }
+    }
+
+    /// Where to go for a country that was tapped: like `init(framing:on:in:)`, but without
+    /// backing away from someone who has already zoomed in further.
+    func moved(to shape: ContinentMap.Shape, on map: ContinentMap, in view: CGSize) -> MapCamera {
+        let framed = MapCamera(framing: shape, on: map, in: view)
+        let whole = MapCamera(mapSize: map.size).scale(in: view)
+        guard zoom > framed.zoom, whole > 0 else { return framed }
+        // The country itself still has to fit.
+        let fit = min(view.width / max(shape.focus.width, 1), view.height / max(shape.focus.height, 1)) / whole
+        return MapCamera(mapSize: map.size, zoom: max(framed.zoom, min(zoom, fit * 0.8)),
+                         center: CGPoint(x: shape.focus.midX, y: shape.focus.midY))
     }
 
     /// Points on screen per map unit.
@@ -121,7 +131,7 @@ struct MapFlight: Equatable {
         self.from = from
         self.to = to
         self.start = start
-        duration = (0.8 + 0.5 * Self.distance(from, to)) * demoSlow
+        duration = 0.8 + 0.5 * Self.distance(from, to)
     }
 
     var end: Date { start.addingTimeInterval(duration) }

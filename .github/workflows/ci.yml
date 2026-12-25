@@ -8,47 +8,13 @@ permissions:
 
 jobs:
   screens:
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen && xcodegen generate
       - run: |
-          emit() { python3 -c "
-          import base64,sys
-          b=base64.b64encode(open(sys.argv[1],'rb').read()).decode()
-          for i in range(0,len(b),20000): print('IMG|'+sys.argv[2]+'|'+b[i:i+20000])" "$1" "$2"; }
-          D='iPhone 16'; DEST="platform=iOS Simulator,name=$D"
-          for n in "$D"; do
-            xcrun simctl boot "$n" || { xcrun simctl create "$n" "$n" && xcrun simctl boot "$n"; }
-          done
-          XB="-project Flagify.xcodeproj -scheme Flagify -derivedDataPath dd CODE_SIGNING_ALLOWED=NO"
-          xcodebuild build-for-testing $XB -destination "$DEST" > build.log 2>&1 || { grep -E "error:" build.log | sort -u; exit 1; }
-          grep -E "swift.*warning:" build.log | sort -u || true
-          run() { xcodebuild test-without-building $XB -destination "$2" -resultBundlePath $1.xcresult "${@:3}" > $1.log 2>&1 || true
-            grep -E "error:|Test Case.*(failed|passed)|Executed|\*\*" $1.log || true; }
-          U=-only-testing:FlagifyUITests/MapScreens
-          run warm "$DEST" $U/testTour1
-          xcrun simctl io "$D" recordVideo --codec h264 --force v.mov >rec.txt 2>&1 & P=$!
-          run light "$DEST" $U/testSlow
-          kill -INT $P; wait $P || true
-          avconvert --source v.mov --preset Preset1280x720 --output v.mp4 --replace >/dev/null 2>&1 || cp v.mov v.mp4; emit v.mp4 video-tour
-          run rest "$DEST" $U/testTour3 $U/testTour4 $U/testTour5
-          xcrun simctl ui "$D" appearance dark
-          run dark "$DEST" $U/testTour5
-          for id in warm rest dark; do xcrun xcresulttool export attachments --path $id.xcresult --output-path shots-$id || true; done
-          python3 - <<'P'
-          import json,re,subprocess,base64,os
-          for id in ('warm','rest','dark'):
-            d=f'shots-{id}/'
-            if not os.path.exists(d+'manifest.json'): continue
-            for t in json.load(open(d+'manifest.json')):
-              for a in t['attachments']:
-                  f=d+a['exportedFileName']
-                  if not f.endswith('.png'): continue
-                  n=re.sub(r'_\d+_[0-9A-Fa-f-]{36}\.png$','',a['suggestedHumanReadableName']).replace(' ','')
-                  subprocess.run(['sips','-Z','1300','-s','format','jpeg','-s','formatOptions','70',f,'--out','o.jpg'],stdout=subprocess.DEVNULL,check=True)
-                  b=base64.b64encode(open('o.jpg','rb').read()).decode()
-                  for i in range(0,len(b),20000): print(f'IMG|{id}-'+n+'|'+b[i:i+20000])
-          P
+          brew list xcodegen >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          python3 tmpshots/patch.py && xcodegen generate && xcodebuild -version
+      - run: python3 tmpshots/run.py

@@ -19,7 +19,6 @@ targets:
     scheme:
       testTargets:
         - FlagifyTests
-        - FlagifyUITests
       gatherCoverageData: true
     settings:
       base:
@@ -52,16 +51,4 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.glabs.FlagifyTests
-        GENERATE_INFOPLIST_FILE: YES
-
-  FlagifyUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: FlagifyUITests
-    dependencies:
-      - target: Flagify
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.glabs.FlagifyUITests
         GENERATE_INFOPLIST_FILE: YES
