@@ -22,7 +22,7 @@ struct MapExploreView: View {
             HStack {
                 MapBackButton(title: map.continent.rawValue, hint: "Goes back to the continents", action: close)
                 Spacer()
-                namesButton
+                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
             }
             ContinentMapView(
                 map: map, pool: Set(map.countries.map(\.code)), marks: [:],
@@ -34,7 +34,7 @@ struct MapExploreView: View {
             card
             HStack(spacing: 10) {
                 playButton
-                DifficultyButton(difficulty: $difficulty, caption: \.mapCaption)
+                namesButton
             }
         }
         .padding(.bottom, 8)
@@ -47,12 +47,14 @@ struct MapExploreView: View {
         Toggle(isOn: $showsNames) {
             Label("Names", systemImage: showsNames ? "eye" : "eye.slash")
                 .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.vertical, 8)
         }
         .toggleStyle(.button)
         .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
         .tint(MapColors.highlight)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityHint("Shows or hides the names on the map")
         .accessibilityIdentifier("namesButton")
     }
@@ -73,7 +75,7 @@ struct MapExploreView: View {
             } else {
                 Label("Tap a country to see its name and flag", systemImage: "hand.tap")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
                     .multilineTextAlignment(.center)
             }
         }

@@ -105,7 +105,7 @@ struct QuizView: View {
                 .minimumScaleFactor(0.7)
             Text("Tap a flag to open it, or a name to see the map")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietText)
                 .multilineTextAlignment(.center)
             PrimaryButton(title: "Next Flag") {
                 withAnimation(.snappy) { game.next() }

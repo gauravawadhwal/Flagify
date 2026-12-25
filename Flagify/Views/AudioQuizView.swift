@@ -46,7 +46,7 @@ struct AudioQuizView: View {
                 .font(.title2.bold())
             Text("A flag appears, you say the country. Guesses are recognized on-device and matched phonetically — get it right and it jumps straight to the next one.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietText)
                 .multilineTextAlignment(.center)
 
             if model.permissionDenied { permissionNotice }
@@ -107,7 +107,7 @@ struct AudioQuizView: View {
                 hints
                 Text(model.heard.isEmpty ? "Say the country" : "“\(model.heard)”")
                     .font(.title3.weight(.medium))
-                    .foregroundStyle(model.heard.isEmpty ? .secondary : .primary)
+                    .foregroundStyle(model.heard.isEmpty ? Color.quietText : .primary)
                     .multilineTextAlignment(.center)
                     .frame(minHeight: 34)
             }
@@ -123,7 +123,7 @@ struct AudioQuizView: View {
                     .multilineTextAlignment(.center)
                 if !model.heard.isEmpty {
                     Text("Heard: “\(model.heard)”")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.quietText)
                 }
             }
         case .idle:
