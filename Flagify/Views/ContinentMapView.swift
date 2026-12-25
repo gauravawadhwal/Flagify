@@ -438,14 +438,23 @@ struct ContinentMapView: View {
 
         // What belongs to the target always shows, and the rest makes way for it.
         var taken: [CGRect] = []
+        let star = target.flatMap { targetStar(of: $0, transform: transform, hasCloseUp: hasCloseUp) }
         if atlas != nil, !showsAllCapitals, let target, let label = names[target.code]?.label,
            let shape = map.shapes[target.code] {
             taken.append(drawTargetName(label, on: shape, in: context, transform: transform, scale: scale,
-                                        settledScale: settledScale))
+                                        settledScale: settledScale, clearOf: star))
         }
-        if capitals?.showsTarget == true, let target {
-            taken += drawCapital(of: target, in: context, transform: transform, view: view, clearOf: taken,
-                                 hasCloseUp: hasCloseUp)
+        if let star, let capital = target?.capital {
+            CapitalStar.draw(at: CGPoint(x: star.midX, y: star.midY), isTarget: true, in: context)
+            let inside = view.insetBy(dx: 2, dy: 2)
+            taken.append(star)
+            // Singapore is already written there.
+            if showsAllCapitals || atlas == nil || capital.name != target?.name,
+               let name = drawCapitalName(capital, besides: CGPoint(x: star.midX, y: star.midY),
+                                          clearOf: Array(taken.dropLast()), in: context,
+                                          fits: { inside.contains($0) }) {
+                taken.append(name)
+            }
         }
 
         for (code, minScale) in stars where code != target?.code && minScale <= scale * 1.001 {
@@ -465,7 +474,8 @@ struct ContinentMapView: View {
 
     /// Returns where the name went.
     private func drawTargetName(_ label: MapLabel, on shape: ContinentMap.Shape, in context: GraphicsContext,
-                                transform: CGAffineTransform, scale: CGFloat, settledScale: CGFloat) -> CGRect {
+                                transform: CGAffineTransform, scale: CGFloat, settledScale: CGFloat,
+                                clearOf star: CGRect?) -> CGRect {
         var center = label.center(transform)
         var isOnTop = label.offset == .zero
         if isOnTop, shape.size * scale < label.size.width {
@@ -479,34 +489,34 @@ struct ContinentMapView: View {
             center.x += label.offset.width == 0 ? 0 : label.offset.width < 0 ? -9 : 9
             center.y += label.offset.height == 0 ? 0 : label.offset.height < 0 ? -9 : 9
         }
+        func frame() -> CGRect {
+            CGRect(x: center.x - label.size.width / 2, y: center.y - label.size.height / 2,
+                   width: label.size.width, height: label.size.height)
+        }
+        if let star, frame().intersects(star) {
+            // Above or below the star, whichever is closer.
+            let shift = (label.size.height + star.height) / 2 + 1
+            center.y = center.y < star.midY ? star.midY - shift : star.midY + shift
+        }
         if isOnTop {
             labelStyle.draw(label, at: center, color: .white, edge: MapColors.highlight, in: context)
         } else {
             labelStyle.draw(label, at: center, in: context)
         }
-        return CGRect(x: center.x - label.size.width / 2, y: center.y - label.size.height / 2,
-                      width: label.size.width, height: label.size.height)
+        return frame()
     }
 
     // MARK: - The target's capital
 
-    /// Its star and name on the map, unless the close-up shows them. Returns where they went.
-    private func drawCapital(of target: Country, in context: GraphicsContext, transform: CGAffineTransform,
-                             view: CGRect, clearOf taken: [CGRect], hasCloseUp: Bool) -> [CGRect] {
-        guard let capital = target.capital, let dot = capital.dot, !(hasCloseUp && dot.closeUp != nil) else { return [] }
-        let star = dot.point.applying(transform)
-        let reach = CapitalStar.targetRadius
-        var frames = [CGRect(x: star.x - reach, y: star.y - reach, width: 2 * reach, height: 2 * reach)]
-        CapitalStar.draw(at: star, isTarget: true, in: context)
-        let inside = view.insetBy(dx: 2, dy: 2)
-        if let frame = drawCapitalName(capital, besides: star, clearOf: taken, in: context,
-                                       fits: { inside.contains($0) }) {
-            frames.append(frame)
-        }
-        return frames
+    /// Where its star goes on the map, unless the close-up shows it or it stays hidden.
+    private func targetStar(of target: Country, transform: CGAffineTransform, hasCloseUp: Bool) -> CGRect? {
+        guard capitals?.showsTarget == true, let dot = target.capital?.dot,
+              !(hasCloseUp && dot.closeUp != nil) else { return nil }
+        let center = dot.point.applying(transform), reach = CapitalStar.targetRadius
+        return CGRect(x: center.x - reach, y: center.y - reach, width: 2 * reach, height: 2 * reach)
     }
 
-    /// The same in the magnifying circle, where there is room for it.
+    /// Its star and name in the magnifying circle, where there is room for them.
     private func drawCapital(of target: Country, inCloseUp circle: CGRect, in context: GraphicsContext) {
         guard capitals?.showsTarget == true, let capital = target.capital, let place = capital.dot?.closeUp else { return }
         let scale = circle.width / ContinentMap.CloseUp.width
