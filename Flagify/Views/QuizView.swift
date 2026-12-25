@@ -1,50 +1,35 @@
 import SwiftUI
 
 /// The tap quiz: a flag, four multiple-choice answers, and a running score.
-/// Rendered inside `ContentView`, which supplies the background and the
-/// mode/difficulty controls.
+/// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct QuizView: View {
     let game: QuizGame
+    @Binding var difficulty: Difficulty
     /// When set, presents a map sheet for the tapped country.
     @State private var mapCountry: Country?
     /// When set, shows that flag full screen.
     @State private var openFlag: FlagDetail?
 
     var body: some View {
-        VStack(spacing: 22) {
-            header
-            flagCard
-            optionsList
-            Spacer(minLength: 0)
-            footer
+        FitOrScroll {
+            VStack(spacing: 16) {
+                GameHeader(
+                    title: "Question \(game.questionNumber)", subtitle: "Which country is this?",
+                    score: game.score, difficulty: $difficulty, caption: \.caption
+                )
+                VStack(spacing: 16) {
+                    flagCard
+                    optionsList
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                footer
+            }
         }
         .sheet(item: $mapCountry) { country in
             CountryMapView(country: country)
         }
         .fullScreenCover(item: $openFlag) { detail in
             FlagDetailView(detail: detail)
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Question \(game.questionNumber)")
-                    .font(.title3.bold())
-                Text("Which country is this?")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("\(game.score)")
-                    .font(.title.bold())
-                    .foregroundStyle(.indigo)
-                    .contentTransition(.numericText())
-                Text("Score").font(.caption).foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -56,18 +41,7 @@ struct QuizView: View {
         return Button {
             openFlag = detail
         } label: {
-            // Decorative, or VoiceOver could read the image's name: the country code.
-            Image(decorative: game.answer.code)
-                .resizable()
-                .scaledToFit()
-                .padding(20)
-                .frame(maxWidth: .infinity)
-                .frame(height: 190)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .strokeBorder(.white.opacity(0.4), lineWidth: 1)
-                )
+            FlagCard(code: game.answer.code)
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "plus.magnifyingglass")
                         .font(.footnote.weight(.semibold))
@@ -76,8 +50,7 @@ struct QuizView: View {
                         .background(.regularMaterial, in: Circle())
                         .padding(9)
                 }
-                .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
-                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .contentShape(FlagCard.shape)
         }
         .buttonStyle(.plain)
         .simultaneousGesture(
@@ -94,7 +67,7 @@ struct QuizView: View {
     // MARK: - Options
 
     private var optionsList: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             ForEach(game.options) { country in
                 OptionButton(
                     country: country,
@@ -122,31 +95,33 @@ struct QuizView: View {
 
     // MARK: - Footer
 
+    /// Keeps its place before there is an answer, so nothing above it moves when there is.
     private var footer: some View {
-        VStack(spacing: 10) {
-            if game.hasAnswered {
-                Text(game.pickedCorrectly ? "Correct! 🎉" : "It was \(game.answer.flag) \(game.answer.name)")
-                    .font(.headline)
-                    .foregroundStyle(game.pickedCorrectly ? .green : .primary)
-                    .multilineTextAlignment(.center)
-                Text("Tap a flag to open it, or a name to see the map")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    withAnimation(.snappy) { game.next() }
-                } label: {
-                    Text("Next Flag")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+        VStack(spacing: 8) {
+            Text(result)
+                .font(.headline)
+                .foregroundStyle(game.pickedCorrectly ? .green : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text("Tap a flag to open it, or a name to see the map")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            PrimaryButton(title: "Next Flag") {
+                withAnimation(.snappy) { game.next() }
             }
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, 12)
+        .opacity(game.hasAnswered ? 1 : 0)
+        .allowsHitTesting(game.hasAnswered)
+        .accessibilityHidden(!game.hasAnswered)
         .animation(.snappy, value: game.hasAnswered)
+    }
+
+    /// Blank until answered: this line is already laid out, and must not give the flag away.
+    private var result: String {
+        guard game.hasAnswered else { return " " }
+        return game.pickedCorrectly ? "Correct! 🎉" : "It was \(game.answer.flag) \(game.answer.name)"
     }
 }
 
@@ -251,6 +226,6 @@ private struct OptionButton: View {
 }
 
 #Preview {
-    QuizView(game: QuizGame())
+    QuizView(game: QuizGame(), difficulty: .constant(.normal))
         .padding()
 }

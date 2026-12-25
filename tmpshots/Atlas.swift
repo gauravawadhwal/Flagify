@@ -10,26 +10,23 @@ final class Atlas: XCTestCase {
         return try! JSONDecoder().decode([String: FileMap].self, from: Data(contentsOf: url))
     }()
     var world: FileMap!
-    var slow = 1.0
     var map: XCUIElement { app.descendants(matching: .any)["continentMap"].firstMatch }
     var viewButton: XCUIElement { app.buttons["mapViewButton"] }
-    var card: XCUIElement { app.buttons["countryCard"] }
+    var card: XCUIElement { app.descendants(matching: .any)["countryCard"].firstMatch }
 
-    func open(_ continent: String, level: String = "Normal", demo: String = "") {
+    func open(_ continent: String, first: String = "", picker: Bool = false) {
         continueAfterFailure = true
         world = Self.maps[continent]!
-        app.launchEnvironment["DEMO"] = demo
-        app.launchEnvironment["DEMO_SLOW"] = "\(slow)"
+        app.launchEnvironment["DEMO_FIRST"] = first
         app.launch()
-        app.buttons["Map"].tap()
-        app.buttons[level].tap()
+        app.tabBars.buttons["Map"].tap()
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", continent + ",")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 20))
         sleep(2)
-        if demo == "picker" { shot("picker") }
+        if picker { shot("picker") }
         tile.tap()
         XCTAssertTrue(map.waitForExistence(timeout: 10))
-        sleep(1)
+        sleep(2)
     }
 
     func shot(_ name: String) {
@@ -38,93 +35,50 @@ final class Atlas: XCTestCase {
         add(a)
     }
 
-    /// Taps a country's dot. With `from`, the map is at 3x on that (small) country; otherwise it shows everything.
-    func tap(_ code: String, from: String? = nil, dx: Double = 0) {
+    func tap(_ code: String) {
         let f = map.frame, base = min(f.width / 10_000, f.height / world.height)
-        var zoom = 1.0, cx = 5_000.0, cy = world.height / 2
-        if let from { let r = world.countries[from]!.focus; zoom = 3; cx = (r[0] + r[2]) / 2; cy = (r[1] + r[3]) / 2 }
         let d = world.countries[code]!.dot
-        let x = f.width / 2 + (d[0] - cx) * base * zoom + dx, y = f.height / 2 + (d[1] - cy) * base * zoom
-        map.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+        map.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: f.width / 2 + (d[0] - 5_000) * base, dy: f.height / 2 + (d[1] - world.height / 2) * base)).tap()
+        usleep(2_300_000)
+    }
+    func expect(_ name: String) { XCTAssertTrue(card.exists && card.label.hasPrefix(name), card.exists ? card.label : "none") }
+    func out() { if viewButton.exists, viewButton.label == "Show the whole continent" { viewButton.tap(); sleep(2) } }
+    func hard() {
+        app.buttons["difficultyButton"].firstMatch.tap(); sleep(1)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hard'")).firstMatch.tap(); sleep(1)
     }
 
-    func wait(_ s: Double = 2.2) { usleep(UInt32(s * slow * 1_000_000)) }
-    func expect(_ name: String) { XCTAssertEqual(card.exists ? card.label : "none", name) }
-    func out() { if viewButton.label == "Show the whole continent" { viewButton.tap(); wait() } }
-
-    func testTour() {
-        open("Europe", demo: "picker"); shot("eu-0")
-        tap("fr"); wait(); expect("France"); shot("eu-1-france"); out()
-        tap("si"); wait(); expect("Slovenia"); shot("eu-2-slovenia")
-        tap("at", from: "si"); wait(); expect("Austria"); shot("eu-3-austria"); out()
-        tap("va", dx: 4); wait(); expect("Vatican City"); shot("eu-4-vatican"); out()
-        tap("mt", dx: 9); wait(); expect("Malta"); shot("eu-5-malta")
-        card.tap(); sleep(2); shot("eu-6-flag"); app.buttons["Done"].tap(); sleep(1)
-        map.pinch(withScale: 2, velocity: 2); sleep(1); shot("eu-7-pinched"); expect("Malta")
-        map.swipeDown(); sleep(1); shot("eu-8-dragged")
-        map.doubleTap(); sleep(2); shot("eu-9-doubletap"); expect("Malta")
-        map.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.45)).tap(); sleep(1)
-        expect("none"); shot("eu-10-sea")
-        map.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).doubleTap(); sleep(2); shot("eu-11-zoomed")
-        out()
-        app.descendants(matching: .any)["namesButton"].firstMatch.tap(); sleep(1); shot("eu-12-hidden")
-        tap("ro"); wait(); expect("Romania"); shot("eu-13-hidden-romania")
-        app.buttons["Easy"].tap(); sleep(1); shot("eu-14-easy")
-        app.buttons["playButton"].tap(); sleep(3); shot("eu-15-quiz")
-        app.buttons["Europe"].tap(); sleep(2); shot("eu-16-back"); expect("Romania")
-        app.buttons["Speak"].tap(); sleep(1); app.buttons["Map"].tap(); sleep(1); shot("eu-17-tabs"); expect("Romania")
-        app.buttons["Europe"].tap(); sleep(1); XCTAssertTrue(app.staticTexts["Pick a continent"].exists)
+    func testExplore() {
+        open("South America", picker: true); shot("sa-0"); tap("gf"); expect("French Guiana (France)"); shot("sa-1-gf")
+        card.tap(); sleep(2); shot("sa-2-flag"); app.buttons["Done"].tap(); sleep(1); out(); tap("fk"); expect("Falkland Islands (UK)"); shot("sa-3-fk")
+        open("Africa"); shot("af-0"); tap("eh"); expect("Western Sahara (disputed)"); shot("af-1-eh")
+        open("Asia"); tap("hk"); expect("Hong Kong (China)"); shot("as-1-hk")
+        open("Europe"); shot("eu-0"); tap("gg"); shot("eu-1-gg")
+        open("Oceania"); shot("oc-0"); tap("pf"); expect("French Polynesia (France)"); shot("oc-1-pf")
+        open("North America"); shot("na-0"); tap("gl"); expect("Greenland (Denmark)"); shot("na-1-gl"); out()
+        tap("ai"); shot("na-2-ai")
+        for i in 0..<3 { map.pinch(withScale: 2.4, velocity: 2); sleep(1); shot("na-3-pinch\(i)") }
     }
 
-    func testOthers() {
-        open("North America"); shot("na-0"); tap("lc"); wait(); shot("na-1-caribbean")
-        map.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("na-2-closer")
-        open("Africa"); shot("af-0"); tap("rw"); wait(); expect("Rwanda"); shot("af-1-rwanda")
-        open("Asia"); shot("as-0"); tap("kw"); wait(); shot("as-1-kuwait")
-        open("Oceania"); shot("oc-0"); tap("ki"); wait(); expect("Kiribati"); shot("oc-1-kiribati")
-        open("South America"); shot("sa-0"); tap("cl"); wait(); expect("Chile"); shot("sa-1-chile")
+    func testQuiz() {
+        open("South America", first: "gf,fk,gy")
+        app.buttons["playButton"].tap(); sleep(3); shot("q-0")
+        app.buttons["right"].firstMatch.tap(); usleep(500_000); shot("q-1-right")
+        sleep(3); shot("q-2"); app.buttons["wrong"].firstMatch.tap(); sleep(1); shot("q-3-wrong")
+        open("North America", first: "sx,vi")
+        app.buttons["playButton"].tap(); sleep(3); shot("q-4-sx"); app.buttons["wrong"].firstMatch.tap(); sleep(1); shot("q-5-sx-wrong")
+        open("Africa", first: "eh")
+        app.buttons["playButton"].tap(); sleep(3); app.buttons["right"].firstMatch.tap(); usleep(500_000); shot("q-6-eh")
+        open("South America", first: "gf"); hard()
+        app.buttons["playButton"].tap(); sleep(3); shot("q-7-hard")
+        app.textFields["countryField"].typeText("french guiana\n"); usleep(500_000); shot("q-8-hard-right")
     }
 
-    func testShort() {
-        open("Europe"); shot("0"); tap("si"); wait(); expect("Slovenia"); shot("1-slovenia")
-        tap("at", from: "si"); wait(); expect("Austria"); shot("2-austria")
-        open("Africa"); shot("3-africa")
-    }
-
-    func testSummary() {
-        open("South America")
-        app.buttons["playButton"].tap(); sleep(2)
-        for i in 0..<13 {
-            app.buttons[i == 0 ? "wrong" : "right"].firstMatch.tap()
-            if i == 0 { app.buttons["Next"].tap() }
-            usleep(1_700_000)
-        }
-        sleep(1); shot("summary")
-        app.buttons["Explore the map"].tap(); sleep(1)
-        XCTAssertTrue(app.buttons["playButton"].exists); shot("summary-explore")
-    }
-
-    /// Without a launch argument for the setting, which would win over what the button saves.
-    func testNames() {
-        let names = app.descendants(matching: .any)["namesButton"].firstMatch
-        open("Europe"); shot("n0-on")
-        names.tap(); sleep(1); shot("n1-off")
-        tap("ro"); wait(); expect("Romania"); shot("n2-off-romania"); out()
-        app.buttons["Easy"].tap(); sleep(1); shot("n3-off-easy")
-        open("Asia"); shot("n4-off-after-relaunch")
-        names.tap(); sleep(1); shot("n5-on")
-    }
-
-    func testClip() {
-        slow = 8
-        open("Europe")
-        sleep(6)
-        tap("fr"); wait(2.1)
-        viewButton.tap(); wait(1.4)
-        tap("si"); wait(2.1)
-        tap("at", from: "si"); wait(2.1)
-        viewButton.tap(); wait(1.4)
-        tap("va"); wait(2.4)
-        viewButton.tap(); wait(1.6)
+    func testSmall() {
+        open("South America", first: "vg", picker: true); tap("gf"); expect("French Guiana (France)"); shot("s-1-gf")
+        open("North America", first: "vg"); tap("cw"); shot("s-2-cw"); app.buttons["playButton"].tap(); sleep(3); shot("s-3-quiz")
+        app.buttons["right"].firstMatch.tap(); usleep(500_000); shot("s-4-right")
+        open("North America", first: "sx"); hard(); app.buttons["playButton"].tap(); sleep(3); shot("s-5-hard")
     }
 }

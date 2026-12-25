@@ -9,11 +9,12 @@ A crisp little iOS app for learning the flags of the world. Three ways to play:
   loud, and on-device speech recognition checks your answer and jumps to the next one.
   Stuck? **Hint** shows the continent, then the first letter.
 - **Map** — pick a continent and look around: tap a country to see its name and flag. Then
-  play, and name each country as it lights up until the whole map is filled in.
+  play, and name each one as it lights up until the whole map is filled in. Territories such
+  as French Guiana and Greenland are in here too, with their owner in brackets.
 
-Pick a difficulty (**Easy / Normal / Hard**) that applies to every mode. It covers all
-**197 sovereign countries**, and the flag images are bundled in the app, so it works
-fully offline.
+Each mode is a tab. The button at the top right sets the difficulty (**Easy / Normal /
+Hard**) for all of them. The app covers all **197 sovereign countries**, and Map adds
+**49 territories**. The flag images are bundled in, so it works fully offline.
 
 Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
 
@@ -29,8 +30,8 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
 - 📖 An atlas of every continent: more names appear as you zoom in, and you can hide them
   to test yourself
 - 🧭 Continent map game: green for right first time, yellow for right after a miss, and
-  missed countries come back until the map is full. The map moves to each country by
-  itself, and you can pinch, drag or double-tap to look around. The smallest countries
+  missed ones come back until the map is full. The map moves to each place by
+  itself, and you can pinch, drag or double-tap to look around. The smallest places
   also get a zoomed-in circle
 - 🗺️ Map view of any country via MapKit
 - 📦 Real flag images from Wikimedia Commons, bundled for offline use
@@ -52,6 +53,7 @@ Flagify/
 │   ├── FlagifyApp.swift          # App entry point
 │   ├── Models/
 │   │   ├── Country.swift          # 197 countries: name, flag emoji, ISO code, coordinates
+│   │   ├── Territory.swift        # 49 territories for Map mode, with their owners
 │   │   └── ContinentMap.swift     # Loads each continent's outlines
 │   ├── Game/
 │   │   ├── Difficulty.swift       # Easy/Normal/Hard pools + Hard-mode weighting
@@ -63,7 +65,7 @@ Flagify/
 │   ├── Speech/SpeechRecognizer.swift  # Speech framework wrapper (protocol-based)
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
 │   │                              # MapQuizView, MapExploreView, ContinentMapView, MapCamera,
-│   │                              # MapLabel, FlagDetailView
+│   │                              # MapLabel, FlagDetailView, GameHeader, GameStyles
 │   ├── Resources/MapShapes.json   # Country outlines — generated, don't edit by hand
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests
@@ -143,26 +145,46 @@ printf '{\n  "images":[{"filename":"%s.png","idiom":"universal"}],\n  "info":{"a
 The map game needs an outline too, so rebuild those with the new entry in place (see
 below).
 
+## Territories
+
+Map mode also has places that aren't countries of their own. They are in
+`Flagify/Models/Territory.swift`, written like "French Guiana (France)", and Practice and
+Speak leave them out.
+
+- **Which ones:** those with an ISO 3166 code of their own where people live permanently.
+  Codes that cover islands far apart are split up, so Ascension and Saba each have their own
+  entry. Svalbard stays part of Norway, because it is far off the map of Europe.
+- **Status:** each has a line on how it is governed, shown when you tap it or answer it.
+- **Flags:** a territory without an official flag of its own shows its owner's, which is most
+  of the French ones. Martinique has had its own since 2023.
+- **Western Sahara** is marked "disputed" instead of having an owner, and shows no flag. Its
+  whole area is drawn, including the larger part that Morocco controls.
+
 ## Map outlines
 
-`scripts/build_map_shapes.py` turns Natural Earth's 1:10m countries into
+`scripts/build_map_shapes.py` turns Natural Earth's 1:10m outlines into
 `Flagify/Resources/MapShapes.json`. You only need it to change the maps; the commands are
 at the top of the script. It makes these choices, which are easy to change there:
 
 - **Continents** follow Natural Earth, which matches the UN's regions: Russia is in
   Europe; Turkey, Cyprus and the Caucasus are in Asia; Egypt is in Africa. Central America
-  and the Caribbean are in North America.
+  and the Caribbean are in North America. Christmas Island and the Cocos Islands are the
+  exception: they are in Asia, because they lie off Indonesia.
 - **Borders** are Natural Earth's, which show who controls the land today, with these
-  exceptions: Crimea is drawn as Ukraine, Somaliland as Somalia, and Northern Cyprus as
-  Cyprus.
-- **Land that isn't in the game**, such as Western Sahara, Greenland and French Guiana, is
+  exceptions: Crimea is drawn as Ukraine, Somaliland as Somalia, Northern Cyprus as Cyprus,
+  and the part of Western Sahara that Morocco controls as Western Sahara.
+- **Land that isn't in the game**, such as South Georgia and the British bases on Cyprus, is
   drawn in grey.
 - **Projection:** each continent has its own equal-area map, so countries keep their true
   relative sizes.
 
 ## Credits
 
-- Flag images from [flagcdn.com](https://flagcdn.com) (Wikimedia Commons).
+- Flag images from [flagcdn.com](https://flagcdn.com) (Wikimedia Commons). Those of the
+  territories come from Wikimedia Commons too, by way of
+  [country-flags](https://github.com/hampusborgos/country-flags),
+  [region-flags](https://github.com/fonttools/region-flags) and
+  [iso3166-flags](https://github.com/amckenna41/iso3166-flags).
 - Country outlines made with [Natural Earth](https://www.naturalearthdata.com) (public
   domain).
 - Country names and coordinates derived from Google's public

@@ -19,9 +19,9 @@ enum Difficulty: String, CaseIterable, Identifiable {
     /// What the difficulty means in Map mode.
     var mapCaption: String {
         switch self {
-        case .easy: "The easier countries to spot"
-        case .normal: "Every country on the continent"
-        case .hard: "Every country, and you type the name"
+        case .easy: "The easier places to spot"
+        case .normal: "Every country and territory"
+        case .hard: "All of them, and you type the name"
         }
     }
 }
