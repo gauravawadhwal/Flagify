@@ -51,6 +51,18 @@ struct MapCamera: Equatable {
         if closest.zoom >= 1.25 { self = closest }
     }
 
+    /// Where to go for a country that was tapped: like `init(framing:on:in:)`, but without
+    /// backing away from someone who has already zoomed in further.
+    func moved(to shape: ContinentMap.Shape, on map: ContinentMap, in view: CGSize) -> MapCamera {
+        let framed = MapCamera(framing: shape, on: map, in: view)
+        let whole = MapCamera(mapSize: map.size).scale(in: view)
+        guard zoom > framed.zoom, whole > 0 else { return framed }
+        // The country itself still has to fit.
+        let fit = min(view.width / max(shape.focus.width, 1), view.height / max(shape.focus.height, 1)) / whole
+        return MapCamera(mapSize: map.size, zoom: max(framed.zoom, min(zoom, fit * 0.8)),
+                         center: CGPoint(x: shape.focus.midX, y: shape.focus.midY))
+    }
+
     /// Points on screen per map unit.
     func scale(in view: CGSize) -> CGFloat {
         min(view.width / mapSize.width, view.height / mapSize.height) * zoom
