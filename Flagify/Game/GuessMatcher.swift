@@ -93,7 +93,7 @@ enum GuessMatcher {
 
     // MARK: - Normalization
 
-    private static func normalize(_ s: String) -> String {
+    static func normalize(_ s: String) -> String {
         let lowered = s.lowercased()
             .folding(options: .diacriticInsensitive, locale: .current)
             .replacingOccurrences(of: "&", with: " and ")
@@ -109,7 +109,7 @@ enum GuessMatcher {
 
     // MARK: - Edit distance
 
-    private static func similarity(_ a: String, _ b: String) -> Double {
+    static func similarity(_ a: String, _ b: String) -> Double {
         let maxLen = max(a.count, b.count)
         guard maxLen > 0 else { return 1 }
         return 1 - Double(levenshtein(Array(a), Array(b))) / Double(maxLen)
