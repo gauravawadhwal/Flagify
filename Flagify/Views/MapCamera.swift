@@ -12,7 +12,7 @@ struct MapCamera: Equatable {
     private(set) var center: CGPoint
     private(set) var mapSize: CGSize
     /// How far a pinch can go.
-    let maxZoom: CGFloat
+    private(set) var maxZoom: CGFloat
 
     /// The whole continent.
     init(_ map: ContinentMap) {
