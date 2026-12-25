@@ -92,8 +92,11 @@ struct ContinentMapView: View {
         GeometryReader { proxy in
             let size = proxy.size
             let settled = flight?.to ?? liveCamera(in: size)
+            // Read here, because a Canvas doesn't notice when they change.
+            let labels = labels
             TimelineView(.animation(paused: flight == nil)) { timeline in
-                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, size: size)
+                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, labels: labels,
+                       size: size)
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
@@ -151,10 +154,15 @@ struct ContinentMapView: View {
     /// Separate layers, so the glow can move without redrawing the continent.
     /// - Parameter settled: Where the map will be once it stops moving. Decides how the
     ///   target is marked, so that doesn't change on the way.
-    private func layers(camera: MapCamera, settled: MapCamera, size: CGSize) -> some View {
+    private func layers(camera: MapCamera, settled: MapCamera, labels: [String: MapLabel],
+                        size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let targetShape = target.flatMap { map.shapes[$0.code] }
-        let closeUp = targetShape.flatMap { Self.closeUp(for: $0, camera: settled, in: size) }
+        let closeUp = targetShape.flatMap { shape in
+            // Someone who has moved on in the atlas doesn't need it any more.
+            atlas != nil && !settled.visibleRect(in: size).contains(shape.dot)
+                ? nil : Self.closeUp(for: shape, camera: settled, in: size)
+        }
         return ZStack {
             Canvas { context, _ in drawContinent(in: context, camera: camera, size: size) }
             if let target, let shape = targetShape {
@@ -168,7 +176,9 @@ struct ContinentMapView: View {
                 }
             }
             if atlas != nil {
-                Canvas { context, _ in drawNames(in: context, camera: camera, settled: settled, size: size) }
+                Canvas { context, _ in
+                    drawNames(labels, in: context, camera: camera, settled: settled, size: size)
+                }
             }
             if let target, let shape = targetShape {
                 if let closeUp {
@@ -375,7 +385,8 @@ struct ContinentMapView: View {
                                 measure: labelStyle.measure)
     }
 
-    private func drawNames(in context: GraphicsContext, camera: MapCamera, settled: MapCamera, size: CGSize) {
+    private func drawNames(_ labels: [String: MapLabel], in context: GraphicsContext, camera: MapCamera,
+                           settled: MapCamera, size: CGSize) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
         let wholeScale = MapCamera(mapSize: map.size).scale(in: size)
@@ -385,6 +396,11 @@ struct ContinentMapView: View {
         var targetFrame = CGRect.null
         if let target, let label = labels[target.code], let shape = map.shapes[target.code] {
             var center = label.center(transform)
+            if label.offset == .zero, shape.size * scale < label.size.width {
+                // The name would hide the country, so it goes underneath.
+                center = CGPoint(x: shape.focus.midX, y: shape.focus.maxY).applying(transform)
+                center.y += label.size.height / 2 + 6
+            }
             if TargetOutline.needsHalo(shape, settledScale: settled.scale(in: size)) {
                 // Clear of the ring around it.
                 center.x += label.offset.width == 0 ? 0 : label.offset.width < 0 ? -9 : 9
