@@ -20,7 +20,7 @@ final class MapQuizModelTests: XCTestCase {
 
     // MARK: - Rounds
 
-    func testPerfectRoundAsksEachCountryOnce() {
+    func testPerfectRoundAsksEachPlaceOnce() {
         let model = game(.southAmerica)
         var asked: [String] = []
         while let target = model.target {
@@ -28,10 +28,10 @@ final class MapQuizModelTests: XCTestCase {
             answer(model, correctly: true)
             model.next()
         }
-        XCTAssertEqual(asked.count, 12)
-        XCTAssertEqual(Set(asked).count, 12)
+        XCTAssertEqual(asked.count, 14, "12 countries and 2 territories")
+        XCTAssertEqual(Set(asked).count, 14)
         XCTAssertTrue(model.isFinished)
-        XCTAssertEqual(model.firstTryCount, 12)
+        XCTAssertEqual(model.firstTryCount, 14)
         XCTAssertTrue(model.neededMoreTries.isEmpty)
     }
 
@@ -50,7 +50,7 @@ final class MapQuizModelTests: XCTestCase {
             answer(model, correctly: true)
             model.next()
         }
-        XCTAssertEqual(turns, 11, "it should come back after the others")
+        XCTAssertEqual(turns, 13, "it should come back after the others")
 
         // Miss it again: it is the only one left, so it comes straight back.
         answer(model, correctly: false)
@@ -61,8 +61,8 @@ final class MapQuizModelTests: XCTestCase {
         model.next()
 
         XCTAssertTrue(model.isFinished)
-        XCTAssertEqual(model.filledCount, 12)
-        XCTAssertEqual(model.firstTryCount, 11)
+        XCTAssertEqual(model.filledCount, 14)
+        XCTAssertEqual(model.firstTryCount, 13)
         XCTAssertEqual(model.neededMoreTries, [missed])
     }
 
@@ -114,16 +114,24 @@ final class MapQuizModelTests: XCTestCase {
         XCTAssertEqual(model.marks[third.code], .missed)
     }
 
+    // MARK: - Territories
+
+    func testOnlySomeRoundsHaveTerritories() {
+        XCTAssertTrue(game(.southAmerica).hasTerritories)
+        XCTAssertTrue(game(.northAmerica, .easy).hasTerritories)
+        XCTAssertFalse(game(.africa, .easy).hasTerritories)
+    }
+
     // MARK: - Pools and options
 
     func testEasyPoolsAreBigEnoughAndOnTheirContinent() {
         for map in Self.maps.values {
-            let easy = Country.mapPool(from: map.countries, difficulty: .easy)
+            let easy = Country.mapPool(from: map.places, difficulty: .easy)
             XCTAssertGreaterThanOrEqual(easy.count, 6, map.continent.rawValue)
-            XCTAssertLessThan(easy.count, map.countries.count)
-            XCTAssertEqual(Country.mapPool(from: map.countries, difficulty: .hard), map.countries)
+            XCTAssertLessThan(easy.count, map.places.count)
+            XCTAssertEqual(Country.mapPool(from: map.places, difficulty: .hard), map.places)
         }
-        XCTAssertTrue(Country.mapEasyExtras.isSubset(of: Set(Country.all.map(\.code))))
+        XCTAssertTrue(Country.mapEasyExtras.isSubset(of: Set(Country.allPlaces.map(\.code))))
     }
 
     func testOptionsAreFourDifferentCountriesFromThePool() {

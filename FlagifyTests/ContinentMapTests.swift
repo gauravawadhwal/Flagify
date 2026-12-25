@@ -9,25 +9,27 @@ final class ContinentMapTests: XCTestCase {
 
     // MARK: - Data
 
-    func testEveryCountryIsOnExactlyOneContinent() {
+    func testEveryPlaceIsOnExactlyOneContinent() {
         XCTAssertEqual(maps.count, Continent.allCases.count)
-        let codes = maps.values.flatMap { $0.countries.map(\.code) }
-        XCTAssertEqual(codes.sorted(), Country.all.map(\.code).sorted())
+        let codes = maps.values.flatMap { $0.places.map(\.code) }
+        XCTAssertEqual(codes.sorted(), Country.allPlaces.map(\.code).sorted())
     }
 
     func testContinentLookupAgreesWithTheMaps() {
-        XCTAssertEqual(Continent.byCountryCode.count, Country.all.count)
+        XCTAssertEqual(Continent.byCountryCode.count, Country.allPlaces.count)
         for (continent, map) in maps {
-            for country in map.countries {
+            for country in map.places {
                 XCTAssertEqual(Continent.byCountryCode[country.code], continent, country.name)
             }
         }
     }
 
     func testContinentSizes() {
-        let counts = maps.mapValues(\.countries.count)
-        XCTAssertEqual(counts, [
+        XCTAssertEqual(maps.mapValues(\.countryCount), [
             .africa: 54, .asia: 49, .europe: 45, .northAmerica: 23, .oceania: 14, .southAmerica: 12
+        ])
+        XCTAssertEqual(maps.mapValues(\.territoryCount), [
+            .africa: 6, .asia: 4, .europe: 6, .northAmerica: 20, .oceania: 11, .southAmerica: 2
         ])
     }
 
@@ -78,13 +80,13 @@ final class ContinentMapTests: XCTestCase {
     private let view = CGSize(width: 300, height: 400)
 
     func testCameraStartsWithTheWholeMapCentred() {
-        let transform = MapCamera(mapSize: mapSize).transform(in: view)
+        let transform = MapCamera(mapSize: mapSize, maxZoom: 8).transform(in: view)
         assertEqual(CGPoint(x: 5_000, y: 4_000).applying(transform), CGPoint(x: 150, y: 200))
         assertEqual(CGPoint(x: 0, y: 4_000).applying(transform), CGPoint(x: 0, y: 200))
     }
 
     func testZoomKeepsTheAnchorInPlace() {
-        let camera = MapCamera(mapSize: mapSize)
+        let camera = MapCamera(mapSize: mapSize, maxZoom: 8)
         let anchor = CGPoint(x: 120, y: 210)
         let mapPoint = anchor.applying(camera.transform(in: view).inverted())
         let zoomed = camera.zoomed(by: 4, around: anchor, in: view)
@@ -93,10 +95,10 @@ final class ContinentMapTests: XCTestCase {
     }
 
     func testZoomAndPanStayInBounds() {
-        let camera = MapCamera(mapSize: mapSize)
+        let camera = MapCamera(mapSize: mapSize, maxZoom: 8)
         let anchor = CGPoint(x: 150, y: 200)
         XCTAssertEqual(camera.zoomed(by: 0.2, around: anchor, in: view).zoom, 1)
-        XCTAssertEqual(camera.zoomed(by: 100, around: anchor, in: view).zoom, MapCamera.maxZoom)
+        XCTAssertEqual(camera.zoomed(by: 100, around: anchor, in: view).zoom, 8)
         // Fully zoomed out, there is nowhere to pan to.
         XCTAssertEqual(camera.panned(by: CGSize(width: 90, height: 90), in: view), camera)
         // Zoomed in, the middle of the view never leaves the map.
@@ -139,8 +141,8 @@ final class ContinentMapTests: XCTestCase {
     }
 
     func testFlightStartsAndEndsWhereItShould() {
-        let from = MapCamera(mapSize: mapSize)
-        let to = MapCamera(mapSize: mapSize, zoom: 4, center: CGPoint(x: 3_000, y: 2_000))
+        let from = MapCamera(mapSize: mapSize, maxZoom: 8)
+        let to = MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: CGPoint(x: 3_000, y: 2_000))
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let flight = MapFlight(from: from, to: to, start: start)
         XCTAssertEqual(flight.camera(at: start.addingTimeInterval(-1)), from, "it waits for its start")
@@ -156,8 +158,8 @@ final class ContinentMapTests: XCTestCase {
 
     func testLongFlightsPullBackAndShortOnesDoNot() {
         func lowestZoom(to center: CGPoint) -> CGFloat {
-            let from = MapCamera(mapSize: mapSize, zoom: 4, center: CGPoint(x: 2_000, y: 2_000))
-            let flight = MapFlight(from: from, to: MapCamera(mapSize: mapSize, zoom: 4, center: center), start: .now)
+            let from = MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: CGPoint(x: 2_000, y: 2_000))
+            let flight = MapFlight(from: from, to: MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: center), start: .now)
             return stride(from: 0, through: 1, by: 0.05).map {
                 flight.camera(at: flight.start.addingTimeInterval(flight.duration * $0)).zoom
             }.min()!
@@ -175,7 +177,7 @@ final class ContinentMapTests: XCTestCase {
             XCTAssertTrue(hasCloseUp(code, MapCamera(framing: europe.shapes[code]!, on: europe, in: view)), code)
         }
         XCTAssertFalse(hasCloseUp("me", MapCamera(framing: europe.shapes["me"]!, on: europe, in: view)))
-        XCTAssertTrue(hasCloseUp("me", MapCamera(mapSize: europe.size)))
+        XCTAssertTrue(hasCloseUp("me", MapCamera(europe)))
     }
 
     // MARK: - Glow
