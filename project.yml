@@ -31,7 +31,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Flagify listens to your spoken guesses during the voice quiz."
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Flagify uses on-device speech recognition to check your spoken country guesses."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Flagify turns your spoken guesses into text to check them, on your device where it can."
         INFOPLIST_KEY_CFBundleDisplayName: Flagify
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

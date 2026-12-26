@@ -5,8 +5,91 @@ select **main** and run it. A green GitHub job means Apple accepted the build
 request. Follow the archive and distribution in **App Store Connect → Flagify →
 Xcode Cloud**. To retry, start a new run. Re-runs are skipped.
 
+The build goes to your internal group. Friends who joined by link get it only when
+you add it to their group: see [Share with friends by link](#share-with-friends-by-link).
+
 Alternatively, push a new tag such as `v1.0.1` on a reviewed commit from
 `main`. Xcode Cloud handles the tag directly. GitHub only handles manual builds.
+
+## Share with friends by link
+
+Anyone with the link can install Flagify through Apple's TestFlight app, up to
+10,000 people. They need iOS 17 or later. TestFlight isn't open to children under 13.
+You see people who join by link as anonymous.
+
+### Set up once
+
+All of this is in **App Store Connect → Apps → Flagify → TestFlight**.
+
+1. Make sure the workflow uses **TestFlight and App Store** (step 3 of the Apple
+   setup below), then make a new build. Earlier builds are internal only and stay so.
+2. In the sidebar under **Additional**, click **Test Information**. Fill in the
+   [texts below](#texts-for-apple), a feedback email and the review contact's name,
+   phone (with **+** and the country code) and email. Testers can see the feedback
+   email. Leave **Sign-in required** off. Keep these contact details out of this
+   repository.
+3. In the sidebar, click **+** next to **External Testing**, name the group and click
+   **Create**.
+4. Select the group and click **Add Builds**. Pick the new build and click **Add**.
+   Paste **What to Test**, leave **Automatically notify testers** on and click
+   **Submit Review**.
+5. Once Apple approves the build, open the group's testers tab and click **Create
+   Public Link**. Choose **Open to Anyone**, set a **Tester Limit** if you like, and
+   click **Confirm**. Copy the link and send it to your friends. **Manage** next to
+   **Public Link** turns it off again.
+
+### Send friends an update
+
+Start a build as above. When it is ready, repeat step 4 with it. The link stays the
+same. Apple reviews the first build of each version in full, and later builds of the
+same version might not need that. So leave `MARKETING_VERSION` in `project.yml` alone
+unless you want a new version.
+
+**Do this at least every 80 days**, even if nothing has changed: a build stops working
+90 days after its upload.
+
+### Texts for Apple
+
+**Beta App Description**
+
+> Flagify helps you learn the world's flags, countries and capitals.
+>
+> Practice: see a flag and pick its country.
+> Speak: see a flag and say its country out loud.
+> Map: explore a continent, then fill it in by naming each place.
+>
+> Choose Easy, Normal or Hard. There are no accounts, ads or tracking.
+
+**What to Test**
+
+> Thanks for trying Flagify! Please play a few rounds in each tab.
+>
+> Practice: do the flags and names look right?
+> Speak: tap Start and allow the microphone and speech recognition. Does it understand you?
+> Map: pick a continent, look around, then play. Try Countries and Capitals.
+>
+> Please tell me about anything wrong, confusing or cut off on your screen. Take a
+> screenshot in the app to send it as feedback.
+
+**Review notes**
+
+> Flagify needs no account or setup. It has no purchases, ads or web content.
+>
+> Microphone and speech recognition are used only in the Speak tab. To test it, open
+> Speak, tap Start, allow both requests and say the name of the country whose flag is
+> shown. "Listening…" shows while the microphone is on. Stop, or another tab, turns
+> it off. Hint and Skip help if you don't know a flag. Audio isn't saved or sent to the
+> developer. Practice and Map work without these permissions.
+>
+> Map outlines come from Natural Earth. Territories show the country they belong to in
+> brackets, and Western Sahara is marked as disputed.
+
+**Privacy Policy URL**
+
+> https://github.com/gauravawadhwal/flagify/blob/main/docs/privacy.md
+
+Update these texts, [the privacy policy](privacy.md) and `PrivacyInfo.xcprivacy` when
+the app starts to use the microphone, the network or saved data in a new way.
 
 ## One-time Apple setup
 
@@ -29,9 +112,16 @@ Alternatively, push a new tag such as `v1.0.1` on a reviewed commit from
    - Name it exactly **TestFlight**. Enable manual starts on `main` and
      **Tag Changes** matching `v*`. Remove automatic branch, pull request
      and scheduled starts.
-   - Add **Archive** for **iOS** with **TestFlight (Internal Testing Only)**
-     distribution. Add the **TestFlight Internal Testing** post-action and
-     choose your internal group.
+   - Turn on **Restrict Editing** under **General** and **Clean** under
+     **Environment**. Apple requires
+     [both](https://developer.apple.com/documentation/xcode/creating-a-workflow-that-builds-your-app-for-distribution)
+     for builds that leave your team.
+   - Add **Archive** for **iOS** and set **Deployment Preparation** to
+     **TestFlight and App Store**. Builds made with **TestFlight (Internal Testing
+     Only)** can never be given to external testers. This choice publishes nothing.
+   - Add the **TestFlight Internal Testing** post-action and choose your internal
+     group. Leave out **TestFlight External Testing**, so that friends get only the
+     builds you pick.
    - If builds already exist, set Xcode Cloud's next build number above
      the highest uploaded build number for this version.
 4. Save and run once on `main`. Verify the build reaches the group and
@@ -89,4 +179,5 @@ by hand on a branch from **Actions → iOS CI → Run workflow**.
    .p8 with header and footer). GitHub no longer needs `APPLE_TEAM_ID`.
 
 [TestFlight builds expire after 90 days](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/).
-Start a fresh build every 80 days to avoid a gap.
+Start a fresh build every 80 days to avoid a gap, and
+[give it to your friends too](#send-friends-an-update).
