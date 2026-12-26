@@ -44,7 +44,7 @@ struct AudioQuizView: View {
                 .foregroundStyle(.tint)
             Text("Quickfire voice round")
                 .font(.title2.bold())
-            Text("A flag appears, you say the country. Guesses are recognized on-device and matched phonetically — get it right and it jumps straight to the next one.")
+            Text("A flag appears, you say the country. Guesses are recognized on your device where possible and matched phonetically — get it right and it jumps straight to the next one.")
                 .font(.callout)
                 .foregroundStyle(Color.quietText)
                 .multilineTextAlignment(.center)

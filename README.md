@@ -76,6 +76,7 @@ Flagify/
 │   │                              # MapLabel, CapitalMarks, FlagDetailView, GameHeader,
 │   │                              # GameStyles
 │   ├── Resources/                 # MapShapes.json and CapitalDots.json — generated, don't edit by hand
+│   ├── PrivacyInfo.xcprivacy      # What the app tells Apple about saved data
 │   └── Assets.xcassets/           # Flag images, app icon, accent color
 ├── FlagifyTests/                 # XCTest unit tests
 ├── scripts/build_map_shapes.py   # Builds MapShapes.json from Natural Earth data
