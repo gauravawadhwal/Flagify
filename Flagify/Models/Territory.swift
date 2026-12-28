@@ -40,10 +40,10 @@ extension Country {
         }
     }
 
-    /// Everything on the maps. Practice and Speak ask only about `all`.
+    /// Everything on the maps. Flags and Voice ask only about `all`.
     static let allPlaces = all + territories
 
-    /// Places that aren't countries of their own, but are in Map mode: every territory with
+    /// Places that aren't countries of their own, but are in Atlas mode: every territory with
     /// an ISO 3166 code where people live permanently. Two codes that cover islands far
     /// apart are split up: Saint Helena, Ascension and Tristan da Cunha, and the Caribbean
     /// Netherlands (Bonaire, Saba and Sint Eustatius). Svalbard stays part of Norway: it is

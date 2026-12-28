@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The six groups used by Map mode. Raw values are the keys in MapShapes.json.
+/// The six groups used by Atlas mode. Raw values are the keys in MapShapes.json.
 enum Continent: String, CaseIterable, Identifiable {
     case africa = "Africa"
     case asia = "Asia"
@@ -11,7 +11,7 @@ enum Continent: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The continent each country and territory is on in Map mode. Reads only the codes,
+    /// The continent each country and territory is on in Atlas mode. Reads only the codes,
     /// which is much lighter than `ContinentMap.loadAll()`, and only once.
     static let byCountryCode: [String: Continent] = {
         let file = ContinentMap.readFile(as: [String: CountryCodes].self)

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Drives Map mode: one country or territory at a time lights up on a continent,
+/// Drives Atlas mode: one country or territory at a time lights up on a continent,
 /// and the round ends when every one has been named. Missed ones go to the back of the queue.
 @MainActor
 @Observable
@@ -174,7 +174,7 @@ final class MapQuizModel {
 }
 
 extension Country {
-    /// The places on a continent that Map mode asks about at a given difficulty.
+    /// The places on a continent that Atlas mode asks about at a given difficulty.
     static func mapPool(from places: [Country], difficulty: Difficulty) -> [Country] {
         switch difficulty {
         case .easy: places.filter { easyCodes.contains($0.code) || mapEasyExtras.contains($0.code) }

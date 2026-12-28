@@ -16,7 +16,7 @@ enum Difficulty: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What the difficulty means in Map mode.
+    /// What the difficulty means in Atlas mode.
     var mapCaption: String {
         switch self {
         case .easy: "The easier places to spot"

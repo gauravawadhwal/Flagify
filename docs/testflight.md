@@ -2,8 +2,8 @@
 
 In GitHub (including GitHub Mobile), open **Actions → TestFlight → Run workflow**,
 select **main** and run it. A green GitHub job means Apple accepted the build
-request. Follow the archive and distribution in **App Store Connect → Flagify →
-Xcode Cloud**. To retry, start a new run. Re-runs are skipped.
+request. Follow the archive and distribution in **App Store Connect → Xcode
+Cloud → Flagify**. To retry, start a new run. Re-runs are skipped.
 
 The build goes to your internal group. Friends who joined by link get it only when
 you add it to their group: see [Share with friends by link](#share-with-friends-by-link).
@@ -21,7 +21,7 @@ You see people who join by link as anonymous.
 
 All of this is in **App Store Connect → Apps → Flagify → TestFlight**.
 
-1. Make sure the workflow uses **TestFlight and App Store** (step 3 of the Apple
+1. Make sure the workflow uses **App Store Connect** (step 3 of the Apple
    setup below), then make a new build. Earlier builds are internal only and stay so.
 2. In the sidebar under **Additional**, click **Test Information**. Fill in the
    [texts below](#texts-for-apple), a feedback email and the review contact's name,
@@ -54,32 +54,25 @@ unless you want a new version.
 
 > Flagify helps you learn the world's flags, countries and capitals.
 >
-> Practice: see a flag and pick its country.
-> Speak: see a flag and say its country out loud.
-> Map: explore a continent, then fill it in by naming each place.
+> Flags: see a flag and pick its country.
+> Voice: see a flag and say its country out loud.
+> Atlas: explore a continent, then fill it in by naming each place.
 >
 > Choose Easy, Normal or Hard. There are no accounts, ads or tracking.
 
 **What to Test**
 
-> Thanks for trying Flagify! Please play a few rounds in each tab.
->
-> Practice: do the flags and names look right?
-> Speak: tap Start and allow the microphone and speech recognition. Does it understand you?
-> Map: pick a continent, look around, then play. Try Countries and Capitals.
->
-> Please tell me about anything wrong, confusing or cut off on your screen. Take a
-> screenshot in the app to send it as feedback.
+> Please let me know if you have any bugs or feature requests.
 
 **Review notes**
 
 > Flagify needs no account or setup. It has no purchases, ads or web content.
 >
-> Microphone and speech recognition are used only in the Speak tab. To test it, open
-> Speak, tap Start, allow both requests and say the name of the country whose flag is
+> Microphone and speech recognition are used only in the Voice tab. To test it, open
+> Voice, tap Start, allow both requests and say the name of the country whose flag is
 > shown. "Listening…" shows while the microphone is on. Stop, or another tab, turns
 > it off. Hint and Skip help if you don't know a flag. Audio isn't saved or sent to the
-> developer. Practice and Map work without these permissions.
+> developer. Flags and Atlas work without these permissions.
 >
 > Map outlines come from Natural Earth. Territories show the country they belong to in
 > brackets, and Western Sahara is marked as disputed.
@@ -116,8 +109,8 @@ the app starts to use the microphone, the network or saved data in a new way.
      **Environment**. Apple requires
      [both](https://developer.apple.com/documentation/xcode/creating-a-workflow-that-builds-your-app-for-distribution)
      for builds that leave your team.
-   - Add **Archive** for **iOS** and set **Deployment Preparation** to
-     **TestFlight and App Store**. Builds made with **TestFlight (Internal Testing
+   - Add **Archive** for **iOS** and set **Distribution Preparation** to
+     **App Store Connect**. Builds made with **TestFlight (Internal Testing
      Only)** can never be given to external testers. This choice publishes nothing.
    - Add the **TestFlight Internal Testing** post-action and choose your internal
      group. Leave out **TestFlight External Testing**, so that friends get only the
@@ -135,10 +128,10 @@ the app starts to use the microphone, the network or saved data in a new way.
 A second Xcode Cloud workflow runs the unit tests on every new or updated pull
 request to `main`. Xcode Cloud merges the pull request with `main` first, then
 tests the result. GitHub shows the result as **Flagify | Tests**. Failure
-details are in **App Store Connect → Flagify → Xcode Cloud → Builds**.
+details are in **App Store Connect → Xcode Cloud → Flagify → Builds**.
 
 Create it after the first TestFlight build, in Xcode or in **App Store Connect →
-Flagify → Xcode Cloud → Manage Workflows → +**:
+Xcode Cloud → Flagify → Workflows**:
 
 - Name it **Tests**. The name **TestFlight** is taken by the workflow above.
 - Use the latest released Xcode and macOS and leave **Clean** off.
