@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Map mode: choose a continent, look around on it, then name each country and territory as
+/// Atlas mode: choose a continent, look around on it, then name each country and territory as
 /// it lights up, or its capital.
 /// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct MapQuizView: View {
     let model: MapQuizModel
-    /// Whether Map mode is on screen. The outlines are loaded the first time it is.
+    /// Whether Atlas mode is on screen. The outlines are loaded the first time it is.
     let isActive: Bool
     @Binding var difficulty: Difficulty
 

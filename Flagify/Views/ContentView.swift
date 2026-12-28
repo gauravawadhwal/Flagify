@@ -1,23 +1,23 @@
 import SwiftUI
 
 enum AppScreen: String, CaseIterable, Identifiable {
-    case practice = "Practice"
-    case speak = "Speak"
-    case map = "Map"
+    case flags = "Flags"
+    case voice = "Voice"
+    case atlas = "Atlas"
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .practice: "flag.fill"
-        case .speak: "mic.fill"
-        case .map: "globe"
+        case .flags: "flag.fill"
+        case .voice: "mic.fill"
+        case .atlas: "globe"
         }
     }
     /// The colour behind the top of the screen.
     var wash: Color {
         switch self {
-        case .practice: Color(.systemIndigo)
-        case .speak: Color(.systemTeal)
-        case .map: Color(.systemGreen)
+        case .flags: Color(.systemIndigo)
+        case .voice: Color(.systemTeal)
+        case .atlas: Color(.systemGreen)
         }
     }
 }
@@ -25,7 +25,7 @@ enum AppScreen: String, CaseIterable, Identifiable {
 /// Root screen: a tab for each mode. Owns the difficulty, which all three share, and the
 /// games themselves, so scores last when you switch between them.
 struct ContentView: View {
-    @State private var screen: AppScreen = .practice
+    @State private var screen: AppScreen = .flags
     @State private var difficulty: Difficulty = .normal
     @State private var quiz = QuizGame()
     @State private var audio = AudioQuizModel()
@@ -33,10 +33,10 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $screen) {
-            tab(.practice) { QuizView(game: quiz, difficulty: $difficulty) }
-            tab(.speak) { AudioQuizView(model: audio, difficulty: $difficulty) }
-            tab(.map) {
-                MapQuizView(model: mapQuiz, isActive: screen == .map, difficulty: $difficulty)
+            tab(.flags) { QuizView(game: quiz, difficulty: $difficulty) }
+            tab(.voice) { AudioQuizView(model: audio, difficulty: $difficulty) }
+            tab(.atlas) {
+                MapQuizView(model: mapQuiz, isActive: screen == .atlas, difficulty: $difficulty)
             }
         }
         // One accent for every mode, the same as the map's highlight.
@@ -48,7 +48,7 @@ struct ContentView: View {
         }
         .onChange(of: screen) { _, newValue in
             // Don't keep the mic hot once you leave the voice screen.
-            if newValue != .speak { audio.stop() }
+            if newValue != .voice { audio.stop() }
         }
     }
 

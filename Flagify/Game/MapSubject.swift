@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Map mode is about, both for looking around and for the quiz.
+/// What Atlas mode is about, both for looking around and for the quiz.
 enum MapSubject: String, CaseIterable, Identifiable {
     /// The countries and territories themselves.
     case countries = "Countries"
@@ -10,7 +10,7 @@ enum MapSubject: String, CaseIterable, Identifiable {
 }
 
 extension Difficulty {
-    /// What the difficulty means in Map mode.
+    /// What the difficulty means in Atlas mode.
     func caption(for subject: MapSubject) -> String {
         guard subject == .capitals else { return mapCaption }
         return switch self {

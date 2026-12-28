@@ -1,6 +1,6 @@
 import Foundation
 
-/// A country, or a territory in Map mode, with its flag emoji and an approximate map
+/// A country, or a territory in Atlas mode, with its flag emoji and an approximate map
 /// location (centroid).
 struct Country: Identifiable, Equatable, Hashable {
     var id: String { name }

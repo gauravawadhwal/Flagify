@@ -1,7 +1,7 @@
 import XCTest
 @testable import Flagify
 
-/// Tests for a round of Map mode: filling, misses coming back, and the options.
+/// Tests for a round of Atlas mode: filling, misses coming back, and the options.
 @MainActor
 final class MapQuizModelTests: XCTestCase {
 

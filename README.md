@@ -2,19 +2,19 @@
 
 A crisp little iOS app for learning the flags of the world. Three ways to play:
 
-- **Practice** — you're shown a flag and four country names; tap the right one. After
+- **Flags** — you're shown a flag and four country names; tap the right one. After
   answering, tap any country name to see where it is on a map. Tap a flag to open it
   full screen and zoom in.
-- **Speak** — a hands-free quickfire round. A flag appears, you *say* the country out
+- **Voice** — a hands-free quickfire round. A flag appears, you *say* the country out
   loud, and on-device speech recognition checks your answer and jumps to the next one.
   Stuck? **Hint** shows the continent, then the first letter.
-- **Map** — pick a continent and look around: tap a country to see its name and flag. Then
+- **Atlas** — pick a continent and look around: tap a country to see its name and flag. Then
   play, and name each one as it lights up until the whole map is filled in. Territories such
   as French Guiana and Greenland are in here too, with their owner in brackets. Switch from
   **Countries** to **Capitals** to look around and play with the capitals instead.
 
 Each mode is a tab. The button at the top right sets the difficulty (**Easy / Normal /
-Hard**) for all of them. The app covers all **197 sovereign countries**, and Map adds
+Hard**) for all of them. The app covers all **197 sovereign countries**, and Atlas adds
 **49 territories**. The flag images are bundled in, so it works fully offline.
 
 Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
@@ -57,7 +57,7 @@ Flagify/
 │   ├── FlagifyApp.swift          # App entry point
 │   ├── Models/
 │   │   ├── Country.swift          # 197 countries: name, flag emoji, ISO code, coordinates
-│   │   ├── Territory.swift        # 49 territories for Map mode, with their owners
+│   │   ├── Territory.swift        # 49 territories for Atlas mode, with their owners
 │   │   ├── Capital.swift          # Capitals and territories' main towns, with coordinates
 │   │   ├── CapitalDot.swift       # Loads where they go on the maps
 │   │   └── ContinentMap.swift     # Loads each continent's outlines
@@ -158,9 +158,9 @@ below).
 
 ## Territories
 
-Map mode also has places that aren't countries of their own. They are in
-`Flagify/Models/Territory.swift`, written like "French Guiana (France)", and Practice and
-Speak leave them out.
+Atlas mode also has places that aren't countries of their own. They are in
+`Flagify/Models/Territory.swift`, written like "French Guiana (France)", and Flags and
+Voice leave them out.
 
 - **Which ones:** those with an ISO 3166 code of their own where people live permanently.
   Codes that cover islands far apart are split up, so Ascension and Saba each have their own

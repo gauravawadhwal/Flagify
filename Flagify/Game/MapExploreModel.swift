@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The atlas side of Map mode: which continent is open and which place is lit up.
+/// The looking-around side of Atlas mode: which continent is open and which place is lit up.
 @MainActor
 @Observable
 final class MapExploreModel {
