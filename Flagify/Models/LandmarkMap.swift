@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// The landmarks on one continent's map, in the units of `ContinentMap`.
+///
+/// The data comes from Natural Earth via `scripts/build_landmarks.py`.
+struct LandmarkMap {
+    struct Shape {
+        let landmark: Landmark
+        /// Everything but a river, whose area is only its mouth, if that is wide. A sea runs on
+        /// under the land, so draw it first.
+        let area: Path
+        /// A river's course.
+        let lines: [[CGPoint]]
+        let course: Path
+        let bounds: CGRect
+        /// The part that is on the map proper, to zoom in on.
+        let focus: CGRect
+        /// Where its name can go, best first.
+        let spots: [CGPoint]
+        /// The side of a square with the same area, or the length of a river.
+        let size: CGFloat
+        /// The width of the widest place in it. Zero for a river.
+        let room: CGFloat
+        /// Points spread over mountains and deserts, for the pattern that tells them apart.
+        let texture: [CGPoint]
+    }
+
+    let continent: Continent
+    /// Largest first, so that a small one is drawn on top of what surrounds it.
+    let shapes: [Shape]
+
+    var landmarks: [Landmark] { shapes.map(\.landmark) }
+
+    subscript(landmark: Landmark) -> Shape? { shapes.first { $0.landmark == landmark } }
+}
+
+// MARK: - Finding a landmark
+
+extension LandmarkMap {
+    /// The landmark a finger at `point` means, or nil for none.
+    /// - Parameters:
+    ///   - scale: Points on screen per map unit. Rivers and small lakes are easier to hit than
+    ///     they look.
+    ///   - isLand: Whether there is land at that point, which hides the sea.
+    func landmark(at point: CGPoint, scale: CGFloat, isLand: Bool) -> Landmark? {
+        guard scale > 0 else { return nil }
+        let reach = 14 / scale
+        let water = shapes.compactMap { shape -> (landmark: Landmark, distance: CGFloat)? in
+            guard shape.landmark.kind == .river || shape.landmark.kind == .lake,
+                  shape.bounds.insetBy(dx: -reach, dy: -reach).contains(point) else { return nil }
+            let distance = shape.distance(to: point)
+            return distance <= reach ? (shape.landmark, distance) : nil
+        }
+        if let nearest = water.min(by: { $0.distance < $1.distance }) { return nearest.landmark }
+
+        let around = shapes.reversed().filter { $0.contains(point) }  // The smallest first.
+        if let land = around.first(where: { !$0.landmark.kind.isWater }) { return land.landmark }
+        return isLand ? nil : around.first { $0.landmark.kind.isSea }?.landmark
+    }
+}
+
+extension LandmarkMap.Shape {
+    func contains(_ point: CGPoint) -> Bool {
+        bounds.contains(point) && area.contains(point, eoFill: true)
+    }
+
+    /// How far a point is from a river or lake, in map units.
+    func distance(to point: CGPoint) -> CGFloat {
+        if contains(point) { return 0 }
+        var nearest = lines.isEmpty ? hypot(spots[0].x - point.x, spots[0].y - point.y) : .infinity
+        for line in lines {
+            for (a, b) in zip(line, line.dropFirst()) {
+                let dx = b.x - a.x, dy = b.y - a.y
+                let along = ((point.x - a.x) * dx + (point.y - a.y) * dy) / max(dx * dx + dy * dy, 0.001)
+                let share = min(max(along, 0), 1)
+                nearest = min(nearest, hypot(a.x + share * dx - point.x, a.y + share * dy - point.y))
+            }
+        }
+        area.forEach { element in
+            if case .line(let corner) = element {
+                nearest = min(nearest, hypot(corner.x - point.x, corner.y - point.y))
+            }
+        }
+        return nearest
+    }
+}
+
+// MARK: - Loading
+
+extension LandmarkMap {
+    /// Read from the app bundle the first time it's used, which takes a moment: do that off the
+    /// main thread.
+    static let all: [Continent: LandmarkMap] = {
+        guard let url = Bundle.main.url(forResource: "Landmarks", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode([String: [String: FileShape]].self, from: data)
+        else { fatalError("Landmarks.json is missing from the app or can't be read") }
+        var maps: [Continent: LandmarkMap] = [:]
+        for continent in Continent.allCases {
+            let shapes = (file[continent.rawValue] ?? [:]).compactMap { id, entry in
+                Landmark.byID[id].map { Shape($0, entry) }
+            }
+            maps[continent] = LandmarkMap(continent: continent, shapes: shapes.sorted {
+                ($0.size, $1.landmark.id) > ($1.size, $0.landmark.id)
+            })
+        }
+        return maps
+    }()
+
+    fileprivate struct FileShape: Decodable {
+        let areas: [[Int]]?
+        let lines: [[Int]]?
+        let spots: [[Int]]
+        let size: CGFloat
+        let room: CGFloat?
+        /// Left, top, right, bottom.
+        let focus: [Int]
+        let texture: [Int]?
+    }
+}
+
+private extension LandmarkMap.Shape {
+    init(_ landmark: Landmark, _ file: LandmarkMap.FileShape) {
+        func points(_ flat: [Int]) -> [CGPoint] {
+            stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
+        }
+        self.landmark = landmark
+        lines = (file.lines ?? []).map(points)
+        var area = Path(), course = Path()
+        for ring in file.areas ?? [] {
+            area.addLines(points(ring))
+            area.closeSubpath()
+        }
+        for line in lines { course.addLines(line) }
+        self.area = area
+        self.course = course
+        bounds = area.isEmpty ? course.boundingRect
+            : course.isEmpty ? area.boundingRect : area.boundingRect.union(course.boundingRect)
+        focus = CGRect(x: file.focus[0], y: file.focus[1],
+                       width: file.focus[2] - file.focus[0], height: file.focus[3] - file.focus[1])
+        spots = file.spots.map { CGPoint(x: $0[0], y: $0[1]) }
+        size = file.size
+        room = file.room ?? 0
+        texture = points(file.texture ?? [])
+    }
+}

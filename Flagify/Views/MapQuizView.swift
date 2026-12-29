@@ -5,6 +5,8 @@ import SwiftUI
 /// Rendered inside `ContentView`, which supplies the background and the tabs.
 struct MapQuizView: View {
     let model: MapQuizModel
+    /// The same for landmarks, which have a game of their own.
+    let landmarks: LandmarkQuizModel
     /// Whether Atlas mode is on screen. The outlines are loaded the first time it is.
     let isActive: Bool
     @Binding var difficulty: Difficulty
@@ -18,7 +20,10 @@ struct MapQuizView: View {
 
     var body: some View {
         ZStack {
-            if let map = model.map {
+            if let map = landmarks.map {
+                LandmarkQuizView(model: landmarks, map: map, isActive: isActive, difficulty: $difficulty,
+                                 pickContinent: { explore.close() })
+            } else if let map = model.map {
                 if model.isFinished {
                     summary(map)
                 } else {
@@ -29,7 +34,7 @@ struct MapQuizView: View {
                     map: map, model: explore,
                     quizPool: MapQuizModel.pool(on: map, about: subject, difficulty: model.difficulty),
                     isActive: isActive, difficulty: $difficulty, subject: $subject,
-                    play: { withAnimation(.snappy) { model.start(map, about: subject) } },
+                    play: { play(map) },
                     close: { withAnimation(.snappy) { explore.close() } }
                 )
             } else {
@@ -38,7 +43,10 @@ struct MapQuizView: View {
         }
         .task(id: isActive) {
             guard isActive, maps.isEmpty else { return }
-            maps = await Task.detached(priority: .userInitiated) { ContinentMap.loadAll() }.value
+            maps = await Task.detached(priority: .userInitiated) {
+                _ = LandmarkMap.all  // Ready before anyone switches to them.
+                return ContinentMap.loadAll()
+            }.value
         }
         .task(id: FocusCue(isActive: isActive, difficulty: model.difficulty, question: model.questionNumber)) {
             guard isActive, model.isTyped, model.target != nil else {
@@ -57,6 +65,12 @@ struct MapQuizView: View {
             if !Task.isCancelled { advance() }
         }
         .onChange(of: isActive) { if !isActive { isFieldFocused = false } }
+    }
+
+    private func play(_ map: ContinentMap) {
+        withAnimation(.snappy) {
+            if subject == .landmarks { landmarks.start(map) } else { model.start(map, about: subject) }
+        }
     }
 
     private func advance() {
@@ -157,7 +171,7 @@ struct MapQuizView: View {
                 typedAnswer
             } else {
                 if model.subject == .capitals { cityChoices } else { choices }
-                nextButton
+                MapNextButton(action: advance)
                     .opacity(model.wasCorrect == false ? 1 : 0)
                     .disabled(model.wasCorrect != false)
             }
@@ -166,24 +180,10 @@ struct MapQuizView: View {
     }
 
     private func header(_ map: ContinentMap) -> some View {
-        VStack(spacing: 8) {
-            HStack {
-                MapBackButton(title: map.continent.rawValue, hint: "Ends the round and goes back to the map") {
-                    text = ""
-                    withAnimation(.snappy) { model.leave() }
-                }
-                Spacer()
-                DifficultyButton(difficulty: $difficulty, caption: { $0.caption(for: subject) })
-            }
-            HStack(spacing: 10) {
-                ProgressView(value: Double(model.filledCount), total: Double(max(model.pool.count, 1)))
-                    .tint(MapColors.highlight)
-                Text("\(model.filledCount) of \(model.pool.count)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(MapColors.highlight)
-                    .contentTransition(.numericText())
-            }
+        MapRoundHeader(title: map.continent.rawValue, filled: model.filledCount, total: model.pool.count,
+                       difficulty: $difficulty, subject: subject) {
+            text = ""
+            withAnimation(.snappy) { model.leave() }
         }
     }
 
@@ -284,9 +284,10 @@ struct MapQuizView: View {
     }
 
     private var choices: some View {
-        choiceGrid {
+        MapChoiceGrid {
             ForEach(model.options) { country in
-                choice(country.fullName, isAnswer: country == model.target, isPicked: country == model.selected) {
+                MapChoice(title: country.fullName, isAnswer: country == model.target, isPicked: country == model.selected,
+                          hasAnswered: model.hasAnswered) {
                     model.choose(country)
                 }
             }
@@ -294,92 +295,20 @@ struct MapQuizView: View {
     }
 
     private var cityChoices: some View {
-        choiceGrid {
+        MapChoiceGrid {
             ForEach(model.cityOptions, id: \.self) { city in
-                choice(city, isAnswer: city == model.target?.capital?.name, isPicked: city == model.selectedCity) {
+                MapChoice(title: city, isAnswer: city == model.target?.capital?.name, isPicked: city == model.selectedCity,
+                          hasAnswered: model.hasAnswered) {
                     model.choose(city: city)
                 }
             }
         }
     }
 
-    private func choiceGrid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10, content: content)
-    }
-
-    private func choice(_ title: String, isAnswer: Bool, isPicked: Bool, pick: @escaping () -> Void) -> some View {
-        let color: Color = !model.hasAnswered ? .clear : isAnswer ? .green : isPicked ? .red : .clear
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return Button {
-            withAnimation(.snappy) { pick() }
-        } label: {
-            Text(title)
-                .font(.body.weight(.medium))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(color.opacity(0.18), in: shape)
-                .background(Color(.secondarySystemBackground), in: shape)
-                .overlay(shape.strokeBorder(color, lineWidth: 1.5))
-                .opacity(model.hasAnswered && !isAnswer && !isPicked ? 0.5 : 1)
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(!model.hasAnswered)
-    }
-
-    private var nextButton: some View {
-        Button(action: advance) {
-            Text("Next")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(MapColors.highlight)
-    }
-
     private var typedAnswer: some View {
-        HStack(spacing: 10) {
-            TextField(model.subject == .capitals ? "Capital" : "Name", text: $text)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.words)
-                .submitLabel(model.hasAnswered ? .next : .done)
-                .focused($isFieldFocused)
-                .onSubmit(submitTyped)
-                .padding(.horizontal, 14)
-                .frame(height: 50)
-                .background(Color(.secondarySystemBackground),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityIdentifier("countryField")
-
-            Button {
-                if model.wasCorrect == false {
-                    advance()
-                } else {
-                    withAnimation(.snappy) { model.giveUp() }
-                }
-            } label: {
-                Text(model.wasCorrect == false ? "Next" : "Show me")
-                    .font(.headline)
-                    .frame(height: 36)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(model.wasCorrect == false ? MapColors.highlight : Color(.systemGray))
-            .disabled(model.wasCorrect == true)
-        }
-    }
-
-    private func submitTyped() {
-        if model.wasCorrect == false {
-            advance()
-        } else if !text.trimmingCharacters(in: .whitespaces).isEmpty {
-            withAnimation(.snappy) { model.submit(text) }
-        }
-        isFieldFocused = true  // Return would otherwise close the keyboard.
+        MapTypedAnswer(placeholder: model.subject == .capitals ? "Capital" : "Name", text: $text,
+                       wasCorrect: model.wasCorrect, isFocused: $isFieldFocused,
+                       submit: model.submit, giveUp: model.giveUp, next: advance)
     }
 
     // MARK: - Finished
@@ -391,72 +320,16 @@ struct MapQuizView: View {
     }
 
     private func summary(_ map: ContinentMap) -> some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 4) {
-                Text("\(map.continent.rawValue) complete! 🎉").font(.title2.bold())
-                Text("\(model.firstTryCount) of \(model.pool.count) right first time")
-                    .foregroundStyle(Color.quietText)
+        MapRoundSummary(
+            continent: map.continent, firstTryCount: model.firstTryCount, total: model.pool.count,
+            neededMoreTries: model.neededMoreTries.map(answer),
+            playAgain: model.playAgain, explore: model.leave,
+            pickContinent: {
+                model.leave()
+                explore.close()
             }
+        ) {
             ContinentMapView(map: map, pool: Set(model.pool.map(\.code)), marks: model.marks)
-
-            if !model.neededMoreTries.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Needed another try", systemImage: "circle.fill")
-                        .font(.subheadline.bold())
-                        .labelStyle(SwatchLabelStyle(color: MapColors.color(for: .later)))
-                    ScrollView {
-                        Text(model.neededMoreTries.map { unbroken(answer(for: $0)) }.joined(separator: "   "))
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 90)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Button {
-                withAnimation(.snappy) { model.playAgain() }
-            } label: {
-                Text("Play again")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MapColors.highlight)
-
-            HStack {
-                Button("Explore the map") {
-                    withAnimation(.snappy) { model.leave() }
-                }
-                Spacer()
-                Button("Other continents") {
-                    withAnimation(.snappy) {
-                        model.leave()
-                        explore.close()
-                    }
-                }
-            }
-            .font(.headline)
-            .tint(MapColors.highlight)
-        }
-        .padding(.bottom, 8)
-    }
-}
-
-/// With non-breaking spaces, so a list only wraps between names.
-private func unbroken(_ name: String) -> String {
-    name.replacingOccurrences(of: " ", with: "\u{00A0}")
-}
-
-/// A coloured dot before the title, matching the colour on the map.
-private struct SwatchLabelStyle: LabelStyle {
-    let color: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            configuration.icon.foregroundStyle(color).imageScale(.small)
-            configuration.title
         }
     }
 }
@@ -479,6 +352,6 @@ private struct ContinentSilhouette: Shape {
 }
 
 #Preview {
-    MapQuizView(model: MapQuizModel(), isActive: true, difficulty: .constant(.normal))
+    MapQuizView(model: MapQuizModel(), landmarks: LandmarkQuizModel(), isActive: true, difficulty: .constant(.normal))
         .padding()
 }

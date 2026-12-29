@@ -70,6 +70,30 @@ struct MapCamera: Equatable {
                          center: CGPoint(x: shape.focus.midX, y: shape.focus.midY))
     }
 
+    /// Moves in on a landmark. Those are large, so it may take up more of the view than a country,
+    /// but not so much that nothing shows where on the continent it is.
+    init(framing focus: CGRect, on map: ContinentMap, in view: CGSize) {
+        let whole = MapCamera(map)
+        let scale = whole.scale(in: view)
+        self = whole
+        guard scale > 0 else { return }
+        let fit = min(view.width / max(focus.width, 1), view.height / max(focus.height, 1)) / scale
+        let zoom = min(fit * 0.5, Self.maxFramingZoom)
+        // A slight zoom only cuts off the edges of the continent.
+        guard zoom >= 1.25 else { return }
+        self = MapCamera(mapSize: map.size, maxZoom: map.maxZoom, zoom: zoom, center: CGPoint(x: focus.midX, y: focus.midY))
+    }
+
+    /// Where to go for a landmark that was tapped: to `framed`, without backing away from
+    /// someone who has already zoomed in further, as long as the landmark fits.
+    func moved(to focus: CGRect, from framed: MapCamera, on map: ContinentMap, in view: CGSize) -> MapCamera {
+        let whole = MapCamera(map).scale(in: view)
+        guard zoom > framed.zoom, whole > 0 else { return framed }
+        let fit = min(view.width / max(focus.width, 1), view.height / max(focus.height, 1)) / whole
+        return MapCamera(mapSize: map.size, maxZoom: map.maxZoom, zoom: max(framed.zoom, min(zoom, fit * 0.8)),
+                         center: CGPoint(x: focus.midX, y: focus.midY))
+    }
+
     /// Points on screen per map unit.
     func scale(in view: CGSize) -> CGFloat {
         min(view.width / mapSize.width, view.height / mapSize.height) * zoom
