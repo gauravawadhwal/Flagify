@@ -25,6 +25,19 @@ lists.
 - Natural Earth gives the Paraguay and the lower Paraná one number, and files part of the Snake
   as the Columbia. The script puts both right.
 
+## Country names in the game
+
+While a landmark is lit up, a few countries around it can be named in small grey text. That is
+on by default in Easy, and the Countries button on the map switches it for Easy or for the
+other two levels. `CountryHints` in the app picks them:
+
+- **Which:** up to five that the landmark crosses or borders, the large and well-known ones
+  first. If there is room for fewer than three, the closest of their neighbours fill in.
+- **Not the answer:** a country whose name contains it is left out, such as Brazil for the
+  Brazilian Highlands and Nigeria for the Niger.
+- **Where:** on the country itself, or in the sea beside an island, and never on the landmark,
+  on another name, under a button or over the edge. A country without room gets no name.
+
 ## Names that people disagree about
 
 The game teaches one and accepts the others when typed. The card says so.

@@ -39,7 +39,7 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
   capital of each country. In Normal, a city like Sydney or Istanbul is among the choices; in
   Hard you type it
 - 🏔️ 149 landmarks: tap a river, lake, sea, mountain range or desert to see what it is, or
-  name each one as it lights up
+  name each one as it lights up. A few countries around it can be named as a help
 - 🗺️ Map view of any country via MapKit
 - 📦 Real flag images from Wikimedia Commons, bundled for offline use
 - ✅ Unit-tested core logic (matcher, difficulty pools, map game, country data)
@@ -81,7 +81,8 @@ Flagify/
 │   ├── Views/                     # ContentView, QuizView, AudioQuizView, CountryMapView,
 │   │                              # MapQuizView, MapExploreView, ContinentMapView, MapCamera,
 │   │                              # MapLabel, MapRoundParts, CapitalMarks, LandmarkLayer,
-│   │                              # LandmarkQuizView, FlagDetailView, GameHeader, GameStyles
+│   │                              # LandmarkQuizView, CountryHints, FlagDetailView, GameHeader,
+│   │                              # GameStyles
 │   ├── Resources/                 # MapShapes.json, CapitalDots.json and Landmarks.json —
 │   │                              # generated, don't edit by hand
 │   ├── PrivacyInfo.xcprivacy      # What the app tells Apple about saved data

@@ -10,6 +10,9 @@ struct LandmarkQuizView: View {
     /// Back to choosing a continent.
     let pickContinent: () -> Void
 
+    /// Naming the countries makes it easier, so it starts out on in Easy and off elsewhere.
+    @AppStorage("namesCountriesInEasy") private var namesCountriesInEasy = true
+    @AppStorage("namesCountries") private var namesCountries = false
     @State private var text = ""
     @FocusState private var isFieldFocused: Bool
 
@@ -48,10 +51,40 @@ struct LandmarkQuizView: View {
         withAnimation(.snappy) { model.next() }
     }
 
+    private var showsCountries: Bool { model.difficulty == .easy ? namesCountriesInEasy : namesCountries }
+
+    private var countriesButton: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.25)) {
+                if model.difficulty == .easy { namesCountriesInEasy.toggle() } else { namesCountries.toggle() }
+            }
+        } label: {
+            Label("Countries", systemImage: showsCountries ? "eye" : "eye.slash")
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(showsCountries ? MapColors.highlight : Color.quietText)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(.regularMaterial, in: Capsule())
+                .frame(height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // It has to leave room for the names: see `CountryHints.buttons`.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.leading, 8)
+        .padding(.bottom, 5)
+        .accessibilityLabel("Country names")
+        .accessibilityValue(showsCountries ? "On" : "Off")
+        .accessibilityHint("Names a few countries around the lit-up place")
+        .accessibilityIdentifier("countriesButton")
+    }
+
     private func layer(target: Landmark?) -> LandmarkLayer? {
         LandmarkMap.all[map.continent].map {
             LandmarkLayer(map: $0, pool: Set(model.pool.map(\.id)), marks: model.marks, target: target,
-                          isAnswered: model.hasAnswered)
+                          isAnswered: model.hasAnswered, showsCountries: showsCountries)
         }
     }
 
@@ -66,6 +99,7 @@ struct LandmarkQuizView: View {
                              landmarks: layer(target: model.target))
                 // Tapping the map puts the keyboard away.
                 .simultaneousGesture(TapGesture().onEnded { isFieldFocused = false })
+                .overlay(alignment: .bottomLeading) { countriesButton }
             prompt
             if model.isTyped {
                 MapTypedAnswer(placeholder: "Name", text: $text, wasCorrect: model.wasCorrect, isFocused: $isFieldFocused,

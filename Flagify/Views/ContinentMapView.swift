@@ -81,6 +81,8 @@ struct ContinentMapView: View {
     /// The scale from which each capital's star shows, if the atlas shows them all.
     @State private var stars: [String: CGFloat] = [:]
     @State private var labelStyle = MapLabelStyle()
+    /// The countries named around the lit-up landmark, once they are worked out.
+    @State private var hints: Hints?
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
          target: Country? = nil, questionNumber: Int = 0, isAnswered: Bool = false, isActive: Bool = true,
@@ -103,10 +105,10 @@ struct ContinentMapView: View {
             let size = proxy.size
             let settled = flight?.to ?? liveCamera(in: size)
             // Read here, because a Canvas doesn't notice when they change.
-            let names = names, stars = stars
+            let names = names, stars = stars, hints = hints
             TimelineView(.animation(paused: flight == nil)) { timeline in
                 layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, names: names,
-                       stars: stars, size: size)
+                       stars: stars, hints: hints, size: size)
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
@@ -131,6 +133,10 @@ struct ContinentMapView: View {
                                     showsCapitals: showsAllCapitals, showsLandmarks: landmarks != nil),
                       initial: true) { placeLabels(in: size) }
             .onChange(of: size) { refit(in: size) }
+            .task(id: HintCue(landmark: landmarks?.showsCountries == true ? landmarks?.target : nil, size: size,
+                              typeSize: typeSize, colorScheme: colorScheme, displayScale: displayScale)) {
+                await findHints(in: size)
+            }
             .onChange(of: isGesturing) {
                 guard !isGesturing else { return }
                 camera = liveCamera(in: size)
@@ -161,6 +167,9 @@ struct ContinentMapView: View {
     /// The lit-up country. In the quiz, that would be the answer.
     private var spokenValue: String {
         if atlas != nil, let landmark = landmarks?.target { return landmark.name }
+        if let hints, landmarks?.showsCountries == true, hints.landmark == landmarks?.target, !hints.names.isEmpty {
+            return "Near " + hints.names.map { $0.label.lines.joined(separator: " ") }.formatted(.list(type: .and))
+        }
         guard atlas != nil, let target else { return "" }
         let capital = capitals?.namesTarget == true ? target.capital.map { ", capital \($0.name)" } : nil
         return target.fullName + (capital ?? "")
@@ -174,9 +183,9 @@ struct ContinentMapView: View {
 
     @ViewBuilder
     private func layers(camera: MapCamera, settled: MapCamera, names: [String: Name],
-                        stars: [String: CGFloat], size: CGSize) -> some View {
+                        stars: [String: CGFloat], hints: Hints?, size: CGSize) -> some View {
         if let landmarks {
-            landmarkLayers(landmarks, camera: camera, settled: settled, names: names, size: size)
+            landmarkLayers(landmarks, camera: camera, settled: settled, names: names, hints: hints, size: size)
         } else {
             countryLayers(camera: camera, settled: settled, names: names, stars: stars, size: size)
         }
@@ -234,11 +243,12 @@ struct ContinentMapView: View {
     /// The seas go under the land, then mountains and deserts on it, then rivers and lakes. The
     /// lit-up landmark is on top of the others of its sort.
     private func landmarkLayers(_ landmarks: LandmarkLayer, camera: MapCamera, settled: MapCamera,
-                                names: [String: Name], size: CGSize) -> some View {
+                                names: [String: Name], hints: Hints?, size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let visible = camera.visibleRect(in: size).insetBy(dx: -12 / max(transform.a, 0.001), dy: -12 / max(transform.a, 0.001))
         let shape = landmarks.targetShape
         let kind = shape?.landmark.kind
+        let countries = landmarks.showsCountries && hints?.landmark == landmarks.target ? hints : nil
         let target = TimelineView(.animation(minimumInterval: 1 / 30, paused: !isPulsing)) { timeline in
             Canvas { context, _ in
                 guard let shape else { return }
@@ -260,12 +270,17 @@ struct ContinentMapView: View {
                 landmarks.drawFreshWater(in: context, transform: transform, visible: visible, zoom: camera.zoom)
             }
             if kind == .river || kind == .lake { target }
+            if let countries {
+                Canvas { context, _ in drawHints(countries.names, in: context, transform: transform, size: size) }
+                    .transition(.opacity)
+            }
             if atlas != nil {
                 Canvas { context, _ in
                     drawLandmarkNames(names, lit: shape, in: context, camera: camera, settled: settled, size: size)
                 }
             }
         }
+        .animation(.easeOut(duration: 0.25), value: countries?.landmark)
     }
 
     // MARK: - Moving to the country
@@ -573,6 +588,51 @@ struct ContinentMapView: View {
             let opacity = Self.nameOpacity(from: name.label.minScale, scale: scale, settledScale: settled.scale(in: size),
                                            wholeScale: MapCamera(map).scale(in: size))
             name.picture.draw(at: name.label.center(transform), opacity: opacity, in: context)
+        }
+    }
+
+    // MARK: - Countries around a landmark
+
+    private struct Hints {
+        let landmark: Landmark
+        let names: [Name]
+    }
+
+    /// What the names depend on. Without a landmark, there are none.
+    private struct HintCue: Equatable {
+        let landmark: Landmark?
+        let size: CGSize
+        let typeSize: DynamicTypeSize
+        let colorScheme: ColorScheme
+        let displayScale: CGFloat
+    }
+
+    /// Works out off the main thread where the names go: it tries hundreds of places.
+    private func findHints(in size: CGSize) async {
+        guard let landmarks, landmarks.showsCountries, let shape = landmarks.targetShape,
+              size.width > 1, size.height > 1 else { return }
+        let map = map, camera = home(in: size), style = MapLabelStyle(weight: .medium)
+        let labels = await Task.detached(priority: .userInitiated) {
+            CountryHints.place(around: shape, on: map, camera: camera, in: size,
+                               clearOf: CountryHints.buttons(in: size), measure: style.measure)
+        }.value
+        guard !Task.isCancelled else { return }
+        // The same grey as other small print.
+        let grey = UIColor.label.withAlphaComponent(0.65)
+        hints = Hints(landmark: shape.landmark, names: labels.map {
+            Name(label: $0, picture: style.picture(of: $0, color: grey, colorScheme: colorScheme, displayScale: displayScale))
+        })
+    }
+
+    /// The names stay on their countries while the map moves. One that would be cut off at the
+    /// edge, or run under a button, goes away.
+    private func drawHints(_ names: [Name], in context: GraphicsContext, transform: CGAffineTransform, size: CGSize) {
+        let view = CGRect(origin: .zero, size: size), buttons = CountryHints.buttons(in: size)
+        for name in names where name.label.minScale <= transform.a * 1.001 {
+            let frame = name.label.frame(transform)
+            guard view.contains(frame), !buttons.contains(where: { $0.intersects(frame) }) else { continue }
+            let room = min(frame.minX, frame.minY, view.maxX - frame.maxX, view.maxY - frame.maxY)
+            name.picture.draw(at: name.label.center(transform), opacity: min(room / 5, 1), in: context)
         }
     }
 

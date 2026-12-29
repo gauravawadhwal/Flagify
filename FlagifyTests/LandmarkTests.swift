@@ -146,6 +146,74 @@ final class LandmarkTests: XCTestCase {
         }
     }
 
+    // MARK: - Countries around the lit-up landmark
+
+    private func measure(_ lines: [String]) -> CGSize {
+        CGSize(width: 6 * (lines.map(\.count).max() ?? 0) + 4, height: 13 * lines.count)
+    }
+
+    func testCountriesNeverHideTheLandmarkOrEachOther() {
+        for view in [CGSize(width: 362, height: 452), CGSize(width: 335, height: 270)] {
+            let edge = CGRect(origin: .zero, size: view), buttons = CountryHints.buttons(in: view)
+            for (continent, landmarks) in LandmarkMap.all {
+                let map = maps[continent]!
+                for shape in landmarks.shapes {
+                    let camera = MapCamera(framing: shape.focus, on: map, in: view)
+                    let labels = CountryHints.place(around: shape, on: map, camera: camera, in: view, clearOf: buttons,
+                                                    measure: measure)
+                    let name = "\(shape.landmark.name) in \(continent.rawValue)"
+                    XCTAssertLessThanOrEqual(labels.count, CountryHints.limit, name)
+                    if view.height > 300 { XCTAssertFalse(labels.isEmpty, "\(name) has no country near it") }
+
+                    // Here, and after zooming in.
+                    for zoom in [1, 2.5] as [CGFloat] {
+                        let scale = camera.scale(in: view) * zoom
+                        let transform = CGAffineTransform(scaleX: scale, y: scale)
+                        let frames = labels.map { $0.frame(transform).insetBy(dx: 0.1, dy: 0.1) }
+                        for (index, frame) in frames.enumerated() {
+                            XCTAssertFalse(frames[..<index].contains { $0.intersects(frame) }, "names overlap by \(name)")
+                            if !shape.landmark.kind.isSea {
+                                let covered = shape.outline(every: 8 / scale).contains { frame.contains($0.applying(transform)) }
+                                XCTAssertFalse(covered, "\(labels[index].lines) is on \(name)")
+                            }
+                        }
+                    }
+                    for label in labels {
+                        let frame = label.frame(camera.transform(in: view))
+                        XCTAssertTrue(edge.contains(frame), "\(label.lines) is cut off by \(name)")
+                        XCTAssertFalse(buttons.contains { $0.intersects(frame) }, "\(label.lines) is under a button by \(name)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testTheRightCountriesAreNamed() {
+        func touched(_ id: String, _ continent: Continent) -> [String] {
+            let shape = LandmarkMap.all[continent]![landmark(id)]!
+            return CountryHints.candidates(around: shape, on: maps[continent]!).touched.map(\.code)
+        }
+        XCTAssertEqual(Set(touched("pyrenees", .europe)).subtracting(["ad"]), ["es", "fr"], "Andorra may slip through")
+        XCTAssertEqual(touched("nile", .africa).prefix(2), ["sd", "eg"])
+        XCTAssertTrue(Set(touched("baltic-sea", .europe)).isSuperset(of: ["se", "fi", "pl", "ee"]))
+        XCTAssertFalse(touched("alps", .europe).contains("es"))
+    }
+
+    func testCountriesDontGiveTheAnswerAway() {
+        func givesAway(_ code: String, _ id: String) -> Bool {
+            CountryHints.givesAway(Country.allPlaces.first { $0.code == code }!, landmark(id))
+        }
+        for (code, id) in [("br", "brazilian-highlands"), ("ne", "niger"), ("ng", "niger"), ("no", "norwegian-sea"),
+                           ("pg", "new-guinea-highlands"), ("td", "lake-chad"), ("na", "namib"), ("jp", "sea-of-japan"),
+                           ("mx", "gulf-of-mexico"), ("py", "paraguay"), ("cn", "south-china-sea"), ("cd", "congo")] {
+            XCTAssertTrue(givesAway(code, id), "\(code) for \(id)")
+        }
+        for (code, id) in [("kr", "south-china-sea"), ("gb", "north-sea"), ("in", "indus"), ("py", "parana"),
+                           ("za", "south-china-sea"), ("us", "colorado")] {
+            XCTAssertFalse(givesAway(code, id), "\(code) for \(id)")
+        }
+    }
+
     // MARK: - Moving
 
     func testTheMapMovesInOnSmallLandmarks() {
