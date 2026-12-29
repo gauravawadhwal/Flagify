@@ -10,6 +10,8 @@ struct LandmarkLayer {
     var target: Landmark?
     /// Once answered, the target takes its mark's colour and stops glowing.
     var isAnswered = false
+    /// Whether to name a few countries around the target, as a help in the game.
+    var showsCountries = false
     /// Set in the atlas, where a tap lights up a landmark. Called with nil for a tap beside them.
     var onTap: ((Landmark?) -> Void)?
 

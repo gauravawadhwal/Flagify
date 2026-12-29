@@ -127,7 +127,11 @@ extension MapLabel {
 
     /// Splits a long name into two lines of similar length.
     static func wrapped(_ name: String) -> [String] {
-        guard name.count > 11 else { return [name] }
+        name.count > 11 ? split(name) : [name]
+    }
+
+    /// The same for any name of more than one word.
+    static func split(_ name: String) -> [String] {
         let words = name.split(separator: " ").map(String.init)
         let splits = (1..<max(words.count, 1)).map {
             [words[..<$0].joined(separator: " "), words[$0...].joined(separator: " ")]
@@ -145,8 +149,8 @@ struct MapLabelStyle {
     var lineHeight: CGFloat { uiFont.lineHeight }
 
     /// - Parameter isItalic: For the names of water, as on a printed map.
-    init(isItalic: Bool = false) {
-        var font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+    init(isItalic: Bool = false, weight: UIFont.Weight = .semibold) {
+        var font = UIFont.systemFont(ofSize: 10.5, weight: weight)
         if isItalic, let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
             font = UIFont(descriptor: italic, size: 10.5)
         }
