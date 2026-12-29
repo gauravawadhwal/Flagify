@@ -144,9 +144,13 @@ struct MapLabelStyle {
     var font: Font { Font(uiFont as CTFont) }
     var lineHeight: CGFloat { uiFont.lineHeight }
 
-    init() {
-        uiFont = UIFontMetrics(forTextStyle: .caption2)
-            .scaledFont(for: .systemFont(ofSize: 10.5, weight: .semibold), maximumPointSize: 15)
+    /// - Parameter isItalic: For the names of water, as on a printed map.
+    init(isItalic: Bool = false) {
+        var font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+        if isItalic, let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
+            font = UIFont(descriptor: italic, size: 10.5)
+        }
+        uiFont = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: font, maximumPointSize: 15)
     }
 
     func measure(_ lines: [String]) -> CGSize {
@@ -177,9 +181,9 @@ struct MapLabelStyle {
 
     /// The same as a picture. Moving dozens of pictures is far less work than laying out
     /// their text for every frame.
-    func picture(of label: MapLabel, colorScheme: ColorScheme, displayScale: CGFloat) -> Picture {
+    func picture(of label: MapLabel, color: UIColor = .label, colorScheme: ColorScheme, displayScale: CGFloat) -> Picture {
         let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
-        let color = UIColor.label.resolvedColor(with: traits)
+        let color = color.resolvedColor(with: traits)
         let edge = MapColors.nameEdge.resolvedColor(with: traits)
         let size = CGSize(width: label.size.width + 2, height: label.size.height + 2)
         let format = UIGraphicsImageRendererFormat()

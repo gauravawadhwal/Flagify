@@ -134,6 +134,7 @@ final class MapQuizModel {
             case .capitals:
                 cityOptions = CapitalQuestion.makeOptions(for: country, pool: pool, map: map,
                                                           includesBigCity: difficulty != .easy)
+            case .landmarks: break  // `LandmarkQuizModel` runs those rounds.
             }
         }
         questionNumber += 1

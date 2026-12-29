@@ -268,6 +268,12 @@ extension ContinentMap {
         return places.first { $0.code == code }
     }
 
+    /// Whether there is land at a point, on this continent or another.
+    func isLand(at point: CGPoint) -> Bool {
+        shapes.values.contains { $0.contains(point) }
+            || land.contains { $0.bounds.contains(point) && $0.path.contains(point) }
+    }
+
     private func code(at point: CGPoint, scale: CGFloat) -> String? {
         func toDot(_ shape: Shape) -> CGFloat { hypot(shape.dot.x - point.x, shape.dot.y - point.y) * scale }
         let touched = shapes.first { $0.value.contains(point) }

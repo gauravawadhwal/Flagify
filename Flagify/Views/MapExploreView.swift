@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A continent to look around on: tap a country or territory to see its name, flag and
-/// capital, or play the quiz from here.
+/// capital, or a landmark to see what it is, or play the quiz from here.
 struct MapExploreView: View {
     let map: ContinentMap
     let model: MapExploreModel
@@ -29,11 +29,13 @@ struct MapExploreView: View {
             subjectPicker
             ContinentMapView(
                 map: map, pool: Set(map.places.map(\.code)), marks: [:],
-                target: model.selected, questionNumber: model.selectionNumber, isActive: isActive,
+                target: subject == .landmarks ? nil : model.selected, questionNumber: model.selectionNumber,
+                isActive: isActive,
                 capitals: CapitalMarks(showsAll: subject == .capitals, namesTarget: !hidesCapital),
                 atlas: .init(showsNames: showsNames) { country in
                     withAnimation(.snappy) { model.select(country) }
-                }
+                },
+                landmarks: landmarkLayer
             )
             card
             HStack(spacing: 10) {
@@ -44,6 +46,14 @@ struct MapExploreView: View {
         .padding(.bottom, 8)
         .fullScreenCover(item: $openFlag) { detail in
             FlagDetailView(detail: detail)
+        }
+    }
+
+    /// Every landmark, whatever the difficulty, as with the countries.
+    private var landmarkLayer: LandmarkLayer? {
+        guard subject == .landmarks, let landmarks = LandmarkMap.all[map.continent] else { return nil }
+        return LandmarkLayer(map: landmarks, pool: Set(landmarks.landmarks.map(\.id)), target: model.selectedLandmark) { landmark in
+            withAnimation(.snappy) { model.select(landmark: landmark) }
         }
     }
 
@@ -79,7 +89,9 @@ struct MapExploreView: View {
     /// The lit-up place. Always the same height, so the map doesn't change size.
     private var card: some View {
         ZStack {
-            if let country = model.selected, hidesCapital {
+            if subject == .landmarks {
+                if let landmark = model.selectedLandmark { details(of: landmark) } else { tapHint("Tap a river, a sea or some mountains") }
+            } else if let country = model.selected, hidesCapital {
                 Button {
                     withAnimation(.snappy) { model.revealCapital() }
                 } label: {
@@ -105,16 +117,51 @@ struct MapExploreView: View {
                 .accessibilityHint("Opens the flag full size")
                 .accessibilityIdentifier("countryCard")
             } else {
-                Label(subject == .capitals ? "Tap a place to see its capital" : "Tap a place to see its name and flag", systemImage: "hand.tap")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.quietText)
-                    .multilineTextAlignment(.center)
+                tapHint(subject == .capitals ? "Tap a place to see its capital" : "Tap a place to see its name and flag")
             }
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity)
         .frame(height: 92)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func tapHint(_ text: String) -> some View {
+        Label(text, systemImage: "hand.tap")
+            .font(.subheadline)
+            .foregroundStyle(Color.quietText)
+            .multilineTextAlignment(.center)
+    }
+
+    private func details(of landmark: Landmark) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: landmark.kind.icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 72, height: 48)
+                .background(LandmarkColors.tile(landmark.kind).gradient,
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(landmark.name)
+                    .font(.title3.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(landmark.typeName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MapColors.highlight)
+                Text(landmark.fact)
+                    .font(.caption)
+                    .foregroundStyle(Color.quietText)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // As with the countries, the card keeps its height.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("landmarkCard")
     }
 
     private func details(of country: Country) -> some View {
@@ -178,10 +225,15 @@ struct MapExploreView: View {
     }
 
     private var playButton: some View {
-        let kind = subject == .capitals ? "capitals"
-            : quizPool.contains(where: \.isTerritory) ? "places" : "countries"
+        let kind = switch subject {
+        case .capitals: "capitals"
+        case .landmarks: "landmarks"
+        case .countries: quizPool.contains(where: \.isTerritory) ? "places" : "countries"
+        }
+        let count = subject == .landmarks
+            ? LandmarkQuestion.pool(on: map.continent, difficulty: difficulty).count : quizPool.count
         return Button(action: play) {
-            Label("Play \(quizPool.count) \(kind)", systemImage: "play.fill")
+            Label("Play \(count) \(kind)", systemImage: "play.fill")
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

@@ -30,13 +30,15 @@ struct ContentView: View {
     @State private var quiz = QuizGame()
     @State private var audio = AudioQuizModel()
     @State private var mapQuiz = MapQuizModel()
+    @State private var landmarkQuiz = LandmarkQuizModel()
 
     var body: some View {
         TabView(selection: $screen) {
             tab(.flags) { QuizView(game: quiz, difficulty: $difficulty) }
             tab(.voice) { AudioQuizView(model: audio, difficulty: $difficulty) }
             tab(.atlas) {
-                MapQuizView(model: mapQuiz, isActive: screen == .atlas, difficulty: $difficulty)
+                MapQuizView(model: mapQuiz, landmarks: landmarkQuiz, isActive: screen == .atlas,
+                            difficulty: $difficulty)
             }
         }
         // One accent for every mode, the same as the map's highlight.
@@ -45,6 +47,7 @@ struct ContentView: View {
             quiz.setDifficulty(newValue)
             audio.setDifficulty(newValue)
             mapQuiz.setDifficulty(newValue)
+            landmarkQuiz.setDifficulty(newValue)
         }
         .onChange(of: screen) { _, newValue in
             // Don't keep the mic hot once you leave the voice screen.
