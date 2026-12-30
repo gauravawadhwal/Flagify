@@ -57,6 +57,11 @@ enum CountryHints {
         )
     }
 
+    /// Codes of the countries on a map that would give the answer away.
+    static func secrets(for landmark: Landmark, on map: ContinentMap) -> Set<String> {
+        Set(map.places.filter { givesAway($0, landmark) }.map(\.code))
+    }
+
     /// Whether a country's name contains the answer, like Brazil for the Brazilian Highlands.
     static func givesAway(_ country: Country, _ landmark: Landmark) -> Bool {
         if exceptions[landmark.id]?.contains(country.code) == true { return true }
@@ -161,20 +166,20 @@ enum CountryHints {
     /// The names of all other countries, for zooming in on. None shows where the map stops for
     /// this landmark, and none gives the answer away.
     static func others(than hints: [Hint], around shape: LandmarkMap.Shape, on map: ContinentMap, camera: MapCamera,
-                       in view: CGSize, measure: ([String]) -> CGSize) -> [MapLabel] {
+                       in view: CGSize, measure: ([String]) -> CGSize) -> [Hint] {
         let scale = camera.scale(in: view), whole = MapCamera(camera.bounds).scale(in: view)
         guard scale > 0 else { return [] }
         let outline = shape.outline(every: 14 / scale), isSea = shape.landmark.kind.isSea
-        let given = map.places.filter { givesAway($0, shape.landmark) }.map(\.code)
         return MapLabel.place(on: map, wholeScale: whole, among: .init(
-            frame: camera.bounds.frame, minScale: scale * 1.25, patience: 4,
-            labels: hints.map(\.label), skipped: Set(hints.map(\.country.code) + given),
+            frame: camera.bounds.frame, minScale: scale * 1.1, patience: 4,
+            labels: hints.map(\.label), skipped: secrets(for: shape.landmark, on: map).union(hints.map(\.country.code)),
             scaleClear: { label in
                 // On top of mountains it would hide them however close the map gets.
                 !isSea && shape.contains(label.anchor) ? .infinity
                     : label.scaleClear(of: outline, margin: isSea ? -2 : 5)
             }
-        ), measure: measure).values.sorted { $0.minScale < $1.minScale }
+        ), measure: measure).compactMap { code, label in Country.placeByCode[code].map { Hint(country: $0, label: label) } }
+            .sorted { ($0.label.minScale, $0.country.code) < ($1.label.minScale, $1.country.code) }
     }
 
     /// Names to the right and left of an island, and below and above it. They stay right beside it

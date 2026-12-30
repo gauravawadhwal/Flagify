@@ -85,6 +85,11 @@ struct ContinentMapView: View {
     @State private var labelStyle = MapLabelStyle()
     /// The countries named around the lit-up landmark, once they are worked out.
     @State private var hints: Hints?
+    /// Names for what is in view while the place of its own name isn't, or has no room for it yet.
+    @State private var extras = VisibleNames.Extras()
+    /// Goes up when the names above are worked out again.
+    @State private var namesVersion = 0
+    @State private var pictures = PictureCache()
 
     init(map: ContinentMap, pool: Set<String>, marks: [String: MapQuizModel.Mark],
          target: Country? = nil, questionNumber: Int = 0, isAnswered: Bool = false, isActive: Bool = true,
@@ -112,10 +117,14 @@ struct ContinentMapView: View {
             let size = proxy.size
             let settled = flight?.to ?? liveCamera(in: size)
             // Read here, because a Canvas doesn't notice when they change.
-            let names = names, countryNames = countryNames, stars = stars, hints = hints
+            let names = names, countryNames = countryNames, stars = stars, hints = hints, extras = extras
             TimelineView(.animation(paused: flight == nil)) { timeline in
-                layers(camera: flight?.camera(at: timeline.date) ?? settled, settled: settled, names: names,
-                       countryNames: countryNames, stars: stars, hints: hints, size: size)
+                let camera = flight?.camera(at: timeline.date) ?? settled
+                ZStack {
+                    layers(camera: camera, settled: settled, names: names, countryNames: countryNames, stars: stars,
+                           hints: hints, extras: extras, size: size)
+                    extraNames(extras, camera: camera, size: size)
+                }
             }
             .contentShape(Rectangle())
             .gesture(zoomAndPan)
@@ -141,6 +150,7 @@ struct ContinentMapView: View {
                                     showsCapitals: showsAllCapitals, showsLandmarks: landmarks != nil),
                       initial: true) { placeLabels(in: size) }
             .onChange(of: size) { refit(in: size) }
+            .onChange(of: viewCue(settled, in: size), initial: true) { findExtras(for: settled, in: size) }
             .task(id: HintCue(landmark: landmarks?.showsCountries == true ? landmarks?.target : nil, size: size,
                               typeSize: typeSize, colorScheme: colorScheme, displayScale: displayScale)) {
                 await findHints(in: size)
@@ -176,7 +186,7 @@ struct ContinentMapView: View {
     private var spokenValue: String {
         if atlas != nil, let landmark = landmarks?.target { return landmark.name }
         if let hints, landmarks?.showsCountries == true, hints.landmark == landmarks?.target, !hints.names.isEmpty {
-            return "Near " + hints.names.map { $0.label.lines.joined(separator: " ") }.formatted(.list(type: .and))
+            return "Near " + hints.names.map { $0.name.label.lines.joined(separator: " ") }.formatted(.list(type: .and))
         }
         guard atlas != nil, let target else { return "" }
         let capital = capitals?.namesTarget == true ? target.capital.map { ", capital \($0.name)" } : nil
@@ -191,12 +201,12 @@ struct ContinentMapView: View {
 
     @ViewBuilder
     private func layers(camera: MapCamera, settled: MapCamera, names: [String: Name], countryNames: [String: Name],
-                        stars: [String: CGFloat], hints: Hints?, size: CGSize) -> some View {
+                        stars: [String: CGFloat], hints: Hints?, extras: VisibleNames.Extras, size: CGSize) -> some View {
         if let landmarks {
             landmarkLayers(landmarks, camera: camera, settled: settled, names: names, countryNames: countryNames,
-                           hints: hints, size: size)
+                           hints: hints, extras: extras, size: size)
         } else {
-            countryLayers(camera: camera, settled: settled, names: names, stars: stars, size: size)
+            countryLayers(camera: camera, settled: settled, names: names, stars: stars, extras: extras, size: size)
         }
     }
 
@@ -204,7 +214,7 @@ struct ContinentMapView: View {
     /// - Parameter settled: Where the map will be once it stops moving. Decides how the
     ///   target is marked, so that doesn't change on the way.
     private func countryLayers(camera: MapCamera, settled: MapCamera, names: [String: Name],
-                               stars: [String: CGFloat], size: CGSize) -> some View {
+                               stars: [String: CGFloat], extras: VisibleNames.Extras, size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let targetShape = target.flatMap { map.shapes[$0.code] }
         let closeUp = targetShape.flatMap { shape in
@@ -226,7 +236,7 @@ struct ContinentMapView: View {
             }
             if atlas != nil || capitals?.showsTarget == true {
                 Canvas { context, _ in
-                    drawNames(names, stars: stars, in: context, camera: camera, settled: settled, size: size,
+                    drawNames(names, stars: stars, extras: extras, in: context, camera: camera, settled: settled, size: size,
                               hasCloseUp: closeUp != nil)
                 }
             }
@@ -253,7 +263,7 @@ struct ContinentMapView: View {
     /// lit-up landmark is on top of the others of its sort.
     private func landmarkLayers(_ landmarks: LandmarkLayer, camera: MapCamera, settled: MapCamera,
                                 names: [String: Name], countryNames: [String: Name], hints: Hints?,
-                                size: CGSize) -> some View {
+                                extras: VisibleNames.Extras, size: CGSize) -> some View {
         let transform = camera.transform(in: size)
         let visible = camera.visibleRect(in: size).insetBy(dx: -12 / max(transform.a, 0.001), dy: -12 / max(transform.a, 0.001))
         let shape = landmarks.targetShape
@@ -282,15 +292,15 @@ struct ContinentMapView: View {
             if kind == .river || kind == .lake { target }
             if let countries {
                 Canvas { context, _ in
-                    drawHints(countries.names + countries.others, in: context, transform: transform,
+                    drawHints(countries.names + countries.others, extras: extras, in: context, transform: transform,
                               settledScale: settled.scale(in: size), size: size)
                 }
                 .transition(.opacity)
             }
             if atlas != nil {
                 Canvas { context, _ in
-                    drawLandmarkNames(names, countries: countryNames, lit: shape, in: context, camera: camera,
-                                      settled: settled, size: size)
+                    drawLandmarkNames(names, countries: countryNames, extras: extras, lit: shape, in: context,
+                                      camera: camera, settled: settled, size: size)
                 }
             }
         }
@@ -514,6 +524,11 @@ struct ContinentMapView: View {
 
     private func placeLabels(in size: CGSize) {
         guard atlas != nil else { return }
+        defer {
+            pictures.all = [:]
+            extras = VisibleNames.Extras()
+            namesVersion += 1
+        }
         let style = MapLabelStyle()
         labelStyle = style
         let wholeScale = whole.scale(in: size)
@@ -552,7 +567,7 @@ struct ContinentMapView: View {
         }
     }
 
-    private func drawNames(_ names: [String: Name], stars: [String: CGFloat], in context: GraphicsContext,
+    private func drawNames(_ names: [String: Name], stars: [String: CGFloat], extras: VisibleNames.Extras, in context: GraphicsContext,
                            camera: MapCamera, settled: MapCamera, size: CGSize, hasCloseUp: Bool) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
@@ -569,8 +584,14 @@ struct ContinentMapView: View {
         let star = target.flatMap { targetStar(of: $0, transform: transform, hasCloseUp: hasCloseUp) }
         if atlas != nil, !showsAllCapitals, let target, let label = names[target.code]?.label,
            let shape = map.shapes[target.code] {
-            taken.append(drawTargetName(label, on: shape, in: context, transform: transform, scale: scale,
-                                        settledScale: settledScale, clearOf: star))
+            let place = Self.targetNamePlace(label, on: shape, transform: transform, settledScale: settledScale, clearOf: star)
+            let center = CGPoint(x: place.frame.midX, y: place.frame.midY)
+            if place.isOnTop {
+                labelStyle.draw(label, at: center, color: .white, edge: MapColors.highlight, in: context)
+            } else {
+                labelStyle.draw(label, at: center, in: context)
+            }
+            taken.append(place.frame)
         }
         if let star, let capital = target?.capital {
             CapitalStar.draw(at: CGPoint(x: star.midX, y: star.midY), isTarget: true, in: context)
@@ -593,15 +614,17 @@ struct ContinentMapView: View {
             CapitalStar.draw(at: center, isTarget: false, opacity: opacity(from: minScale), in: context)
         }
         guard atlas?.showsNames == true else { return }
-        for (code, name) in names where code != target?.code && name.label.minScale <= scale * 1.001 {
-            let frame = name.label.frame(transform)
-            guard frame.intersects(view), !taken.contains(where: { $0.intersects(frame) }) else { continue }
-            name.picture.draw(at: name.label.center(transform), opacity: opacity(from: name.label.minScale), in: context)
+        let extras = extras.frames(transform), buttons = Self.buttons(in: size, isShown: settled.zoom > 1)
+        taken += extras.values
+        for (code, name) in names where code != target?.code && name.label.minScale <= scale * 1.001 && extras[code] == nil {
+            let frame = name.label.frame(transform), strength = VisibleNames.strength(frame, in: size, clearOf: buttons)
+            guard strength > 0, !taken.contains(where: { $0.intersects(frame) }) else { continue }
+            name.picture.draw(at: name.label.center(transform), opacity: opacity(from: name.label.minScale) * strength, in: context)
         }
     }
 
-    private func drawLandmarkNames(_ names: [String: Name], countries: [String: Name], lit shape: LandmarkMap.Shape?,
-                                   in context: GraphicsContext, camera: MapCamera, settled: MapCamera, size: CGSize) {
+    private func drawLandmarkNames(_ names: [String: Name], countries: [String: Name], extras: VisibleNames.Extras,
+                                   lit shape: LandmarkMap.Shape?, in context: GraphicsContext, camera: MapCamera, settled: MapCamera, size: CGSize) {
         let transform = camera.transform(in: size)
         let scale = camera.scale(in: size)
         let view = CGRect(origin: .zero, size: size)
@@ -616,25 +639,197 @@ struct ContinentMapView: View {
         }
         guard atlas?.showsNames == true else { return }
         let settledScale = settled.scale(in: size), wholeScale = whole.scale(in: size)
+        let extras = extras.frames(transform), buttons = Self.buttons(in: size, isShown: settled.zoom > 1)
+        let covered = [taken].compactMap { $0 } + extras.values
         func draw(_ name: Name) {
             guard name.label.minScale <= scale * 1.001 else { return }
-            let frame = name.label.frame(transform)
-            guard frame.intersects(view), taken?.intersects(frame) != true else { return }
+            let frame = name.label.frame(transform), strength = VisibleNames.strength(frame, in: size, clearOf: buttons)
+            guard strength > 0, !covered.contains(where: { $0.intersects(frame) }) else { return }
             let opacity = Self.nameOpacity(from: name.label.minScale, scale: scale, settledScale: settledScale,
                                            wholeScale: wholeScale)
-            name.picture.draw(at: name.label.center(transform), opacity: opacity, in: context)
+            name.picture.draw(at: name.label.center(transform), opacity: opacity * strength, in: context)
         }
-        countries.values.forEach(draw)
-        for (id, name) in names where id != shape?.landmark.id { draw(name) }
+        for (code, name) in countries where extras[code] == nil { draw(name) }
+        for (id, name) in names where id != shape?.landmark.id && extras[id] == nil { draw(name) }
+    }
+
+    // MARK: - Names for what is in view
+
+    /// The pictures of the extra names, which come and go as the map moves.
+    private final class PictureCache {
+        var all: [String: MapLabelStyle.Picture] = [:]
+    }
+
+    /// Changes when the map has moved so far that other names may fit, and when it comes to rest.
+    private struct ViewCue: Equatable {
+        let zoom: Int
+        let x: Int
+        let y: Int
+        let size: CGSize
+        let isMoving: Bool
+        let isFollowing: Bool
+        let target: Country?
+        let landmark: Landmark?
+        let showsNames: Bool
+        let version: Int
+
+        init(_ camera: MapCamera, in size: CGSize, isMoving: Bool, isFollowing: Bool, target: Country?, landmark: Landmark?,
+             showsNames: Bool, version: Int) {
+            let scale = camera.scale(in: size)
+            // Steps of a tenth in zoom, and of a tenth of the view.
+            zoom = Int((log(max(camera.zoom, 0.01)) * 10).rounded())
+            x = Int((camera.center.x * scale / max(size.width * 0.1, 1)).rounded())
+            y = Int((camera.center.y * scale / max(size.height * 0.1, 1)).rounded())
+            self.size = size
+            self.isMoving = isMoving
+            self.isFollowing = isFollowing
+            self.target = target
+            self.landmark = landmark
+            self.showsNames = showsNames
+            self.version = version
+        }
+    }
+
+    private func viewCue(_ settled: MapCamera, in size: CGSize) -> ViewCue {
+        ViewCue(settled, in: size, isMoving: isGesturing, isFollowing: isFollowing, target: target,
+                landmark: landmarks?.target, showsNames: showsExtraNames, version: namesVersion)
+    }
+
+    /// Whether this map has names to add to. Among capitals, the stars say where the names go.
+    private var showsExtraNames: Bool {
+        atlas.map { $0.showsNames && !showsAllCapitals } ?? (landmarks?.showsCountries == true)
+    }
+
+    /// The corner that the button to zoom out covers.
+    private static func buttons(in size: CGSize, isShown: Bool) -> [CGRect] {
+        isShown ? [CGRect(x: size.width - 60, y: size.height - 60, width: 60, height: 60)] : []
+    }
+
+    /// Gives every country and landmark in view a name, if there is room for it.
+    private func findExtras(for camera: MapCamera, in size: CGSize) {
+        guard showsExtraNames, size.width > 1, size.height > 1 else {
+            if extras != VisibleNames.Extras() { extras = VisibleNames.Extras() }
+            return
+        }
+        let found = atlas == nil ? extrasInGame(for: camera, in: size) : extrasInAtlas(for: camera, in: size)
+        guard found != extras else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { extras = found }
+    }
+
+    private func extrasInAtlas(for camera: MapCamera, in size: CGSize) -> VisibleNames.Extras {
+        let transform = camera.transform(in: size), view = CGRect(origin: .zero, size: size)
+        var taken = Self.buttons(in: size, isShown: camera.zoom > 1)
+        if let landmarks {
+            var lit: String?
+            if let shape = landmarks.targetShape, let label = names[shape.landmark.id]?.label,
+               let center = shape.targetSpot(for: label, in: view, transform: transform) {
+                lit = shape.landmark.id
+                taken.append(CGRect(x: center.x - label.size.width / 2, y: center.y - label.size.height / 2,
+                                    width: label.size.width, height: label.size.height))
+            }
+            let water = MapLabelStyle(isItalic: true)
+            var visible = VisibleNames(map: map, camera: camera, view: size, taken: taken)
+            return visible.fill(around: extras, landmarks: landmarks.map, landmarkNames: names.mapValues(\.label),
+                                countryNames: countryNames.mapValues(\.label), lit: lit,
+                                // With the whole map in view, the landmarks have it to themselves.
+                                namesCountries: camera.zoom > 1.1,
+                                measureLandmark: { ($1 ? water : labelStyle).measure($0) }, measure: Self.measure(weight: .medium))
+        }
+        var lit: String?
+        if let target, let shape = map.shapes[target.code], let label = names[target.code]?.label {
+            // The same places as in `drawNames`.
+            let center = shape.dot.applying(transform)
+            let hasCloseUp = view.contains(center) && Self.closeUp(for: shape, camera: camera, in: size) != nil
+            let star = targetStar(of: target, transform: transform, hasCloseUp: hasCloseUp)
+            let name = Self.targetNamePlace(label, on: shape, transform: transform, settledScale: camera.scale(in: size), clearOf: star).frame
+            if name.intersects(view) {
+                lit = target.code
+                taken.append(name)
+            }
+            if let star, let capital = target.capital {
+                let inside = view.insetBy(dx: 2, dy: 2)
+                taken.append(star)
+                if let frame = capitalNameFrame(capital, besides: CGPoint(x: star.midX, y: star.midY), clearOf: [name],
+                                                fits: { inside.contains($0) }) {
+                    taken.append(frame)
+                }
+            }
+            if hasCloseUp {
+                let dots = map.shapes.filter { pool.contains($0.key) }.map { $0.value.dot.applying(transform) }
+                taken.append(Self.closeUpFrame(in: size, target: center, dots: dots))
+            }
+        }
+        var visible = VisibleNames(map: map, camera: camera, view: size, taken: taken)
+        return visible.fill(around: extras, countryNames: names.mapValues(\.label), lit: lit, measure: Self.measure(weight: .semibold))
+    }
+
+    private static func measure(weight: UIFont.Weight) -> VisibleNames.Measure {
+        let normal = MapLabelStyle(weight: weight), small = MapLabelStyle(weight: weight, isSmall: true)
+        return { lines, isSmall in (isSmall ? small : normal).measure(lines) }
+    }
+
+    /// In the game, only once someone looks around: where the map stops by itself it stays calm.
+    private func extrasInGame(for camera: MapCamera, in size: CGSize) -> VisibleNames.Extras {
+        guard !isFollowing, let landmark = landmarks?.target, let hints, hints.landmark == landmark else { return .init() }
+        let back = camera.transform(in: size).inverted()
+        var visible = VisibleNames(map: map, camera: camera, view: size, taken: CountryHints.buttons(in: size))
+        let own = Dictionary((hints.names + hints.others).map { ($0.code, $0.name.label) }, uniquingKeysWith: { first, _ in first })
+        return visible.fill(
+            around: extras, countryNames: own, skipping: CountryHints.secrets(for: landmark, on: map),
+            measure: Self.measure(weight: .medium),
+            avoiding: { hints.cover.isMarked(in: $0.applying(back)) }
+        )
+    }
+
+    /// Drawn as views, so that they can fade in.
+    private func extraNames(_ extras: VisibleNames.Extras, camera: MapCamera, size: CGSize) -> some View {
+        let transform = camera.transform(in: size)
+        let buttons = atlas == nil ? CountryHints.buttons(in: size) : Self.buttons(in: size, isShown: camera.zoom > 1)
+        return ZStack {
+            // By their spots, so a name that moves fades over rather than slides across the map.
+            ForEach(extras.all, id: \.spot) { extra in
+                if extra.label.minScale <= transform.a * 1.001 {
+                    let drawn = picture(of: extra)
+                    drawn.image
+                        .resizable()
+                        .frame(width: drawn.size.width, height: drawn.size.height)
+                        .opacity(VisibleNames.strength(extra.label.frame(transform), in: size, clearOf: buttons))
+                        .position(extra.label.center(transform))
+                        .transition(.opacity)
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+    }
+
+    private func picture(of extra: VisibleNames.Extra) -> MapLabelStyle.Picture {
+        let key = extra.id + "|" + extra.label.lines.joined(separator: "|") + (extra.isSmall ? "|small" : "")
+        if let known = pictures.all[key] { return known }
+        let kind = Landmark.byID[extra.id]?.kind
+        let style = kind.map { MapLabelStyle(isItalic: $0.isWater) }
+            ?? MapLabelStyle(weight: landmarks == nil ? .semibold : .medium, isSmall: extra.isSmall)
+        let color = kind.map(LandmarkColors.name) ?? (landmarks == nil ? .label : Self.quietName)
+        let picture = style.picture(of: extra.label, color: color, colorScheme: colorScheme, displayScale: displayScale)
+        pictures.all[key] = picture
+        return picture
     }
 
     // MARK: - Countries around a landmark
 
     private struct Hints {
         let landmark: Landmark
-        let names: [Name]
+        let names: [Hint]
         /// Those that only show when zooming in further.
-        let others: [Name]
+        let others: [Hint]
+        /// Where the landmark is, which the names shouldn't cover.
+        let cover: LandGrid
+    }
+
+    private struct Hint {
+        /// The country's.
+        let code: String
+        let name: Name
     }
 
     /// The same grey as other small print.
@@ -665,24 +860,31 @@ struct ContinentMapView: View {
                                           clearOf: CountryHints.buttons(in: size), measure: style.measure)
             let others = CountryHints.others(than: near, around: shape, on: map, camera: camera, in: size,
                                              measure: style.measure)
-            return Hints(landmark: shape.landmark, names: near.map { name($0.label) }, others: others.map(name))
+            var cover = LandGrid(size: map.size, land: [shape.area], countries: [])
+            cover.mark(shape.lines)
+            return Hints(landmark: shape.landmark, names: near.map { Hint(code: $0.country.code, name: name($0.label)) },
+                         others: others.map { Hint(code: $0.country.code, name: name($0.label)) }, cover: cover)
         }.value
-        if !Task.isCancelled { hints = found }
+        guard !Task.isCancelled else { return }
+        pictures.all = [:]
+        extras = VisibleNames.Extras()
+        hints = found
+        namesVersion += 1
     }
 
     /// The names stay on their countries while the map moves. One that would be cut off at the
     /// edge, or run under a button, goes away.
-    private func drawHints(_ names: [Name], in context: GraphicsContext, transform: CGAffineTransform,
+    private func drawHints(_ hints: [Hint], extras: VisibleNames.Extras, in context: GraphicsContext, transform: CGAffineTransform,
                            settledScale: CGFloat, size: CGSize) {
         let wholeScale = whole.scale(in: size)
-        let view = CGRect(origin: .zero, size: size), buttons = CountryHints.buttons(in: size)
-        for name in names where name.label.minScale <= transform.a * 1.001 {
-            let frame = name.label.frame(transform)
-            guard view.contains(frame), !buttons.contains(where: { $0.intersects(frame) }) else { continue }
-            let room = min(frame.minX, frame.minY, view.maxX - frame.maxX, view.maxY - frame.maxY)
+        let buttons = CountryHints.buttons(in: size), taken = extras.frames(transform)
+        for hint in hints where hint.name.label.minScale <= transform.a * 1.001 && taken[hint.code] == nil {
+            let name = hint.name, frame = name.label.frame(transform)
+            let strength = VisibleNames.strength(frame, in: size, clearOf: buttons)
+            guard strength > 0, !taken.values.contains(where: { $0.intersects(frame) }) else { continue }
             let opacity = Self.nameOpacity(from: name.label.minScale, scale: transform.a, settledScale: settledScale,
                                            wholeScale: wholeScale)
-            name.picture.draw(at: name.label.center(transform), opacity: min(room / 5, 1) * opacity, in: context)
+            name.picture.draw(at: name.label.center(transform), opacity: strength * opacity, in: context)
         }
     }
 
@@ -695,13 +897,12 @@ struct ContinentMapView: View {
         return isFading ? min(Double((scale / minScale - 1) / ramp), 1) : 1
     }
 
-    /// Returns where the name went.
-    private func drawTargetName(_ label: MapLabel, on shape: ContinentMap.Shape, in context: GraphicsContext,
-                                transform: CGAffineTransform, scale: CGFloat, settledScale: CGFloat,
-                                clearOf star: CGRect?) -> CGRect {
+    /// Where the target's name goes, and whether that is on the country itself.
+    private static func targetNamePlace(_ label: MapLabel, on shape: ContinentMap.Shape, transform: CGAffineTransform,
+                                        settledScale: CGFloat, clearOf star: CGRect?) -> (frame: CGRect, isOnTop: Bool) {
         var center = label.center(transform)
         var isOnTop = label.offset == .zero
-        if isOnTop, shape.size * scale < label.size.width {
+        if isOnTop, shape.size * transform.a < label.size.width {
             // The name would hide the country, so it goes underneath.
             isOnTop = false
             center = CGPoint(x: shape.focus.midX, y: shape.focus.maxY).applying(transform)
@@ -721,12 +922,7 @@ struct ContinentMapView: View {
             let shift = (label.size.height + star.height) / 2 + 1
             center.y = center.y < star.midY ? star.midY - shift : star.midY + shift
         }
-        if isOnTop {
-            labelStyle.draw(label, at: center, color: .white, edge: MapColors.highlight, in: context)
-        } else {
-            labelStyle.draw(label, at: center, in: context)
-        }
-        return frame()
+        return (frame(), isOnTop)
     }
 
     // MARK: - The target's capital
@@ -755,11 +951,17 @@ struct ContinentMapView: View {
 
     private func drawCapitalName(_ capital: Capital, besides star: CGPoint, clearOf taken: [CGRect],
                                  in context: GraphicsContext, fits: (CGRect) -> Bool) -> CGRect? {
+        guard let frame = capitalNameFrame(capital, besides: star, clearOf: taken, fits: fits) else { return nil }
+        labelStyle.draw(MapLabel(lines: MapLabel.wrapped(capital.name), anchor: .zero, offset: .zero, size: frame.size),
+                        at: CGPoint(x: frame.midX, y: frame.midY), in: context)
+        return frame
+    }
+
+    private func capitalNameFrame(_ capital: Capital, besides star: CGPoint, clearOf taken: [CGRect],
+                                  fits: (CGRect) -> Bool) -> CGRect? {
         guard capitals?.namesTarget == true else { return nil }
-        let lines = MapLabel.wrapped(capital.name)
-        let size = labelStyle.measure(lines)
+        let size = labelStyle.measure(MapLabel.wrapped(capital.name))
         guard let center = CapitalStar.nameCenter(besides: star, size: size, clearOf: taken, fits: fits) else { return nil }
-        labelStyle.draw(MapLabel(lines: lines, anchor: .zero, offset: .zero, size: size), at: center, in: context)
         return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
     }
 

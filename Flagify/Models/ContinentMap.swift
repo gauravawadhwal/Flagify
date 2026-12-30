@@ -48,6 +48,8 @@ struct ContinentMap {
     let neighbours: [String: Set<String>]
     /// Which of `tintCount` colours each place has in the atlas. Neighbours never share one.
     let tints: [String: Int]
+    /// What lies where, to place names by.
+    let grid: LandGrid
 
     var countryCount: Int { places.count - territoryCount }
     var territoryCount: Int { places.filter(\.isTerritory).count }
@@ -147,6 +149,9 @@ extension ContinentMap {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         neighbours = Self.findNeighbours(in: shapes, outlines: file.countries.mapValues(\.rings))
         tints = Self.pickTints(for: neighbours)
+        // The smallest last, so none disappears under the country around it.
+        grid = LandGrid(size: size, land: land.map(\.path), countries: shapes.sorted { $0.value.size > $1.value.size }
+            .map { (code: $0.key, path: $0.value.path) })
     }
 
     private struct FileMap: Decodable {

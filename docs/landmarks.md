@@ -37,7 +37,7 @@ land around the maps for that.
 ## Country names
 
 On the map to look around on, the landmarks have their names from the start. Those of the
-countries, small and grey, come in from 1.5 times that size, where there is room.
+countries, small and grey, come in as soon as the map is zoomed in, where there is room.
 
 In the game, a few countries around the lit-up landmark can be named. That is on by default in
 Easy, and the Countries button on the map switches it for Easy or for the other two levels.
@@ -48,9 +48,17 @@ Easy, and the Countries button on the map switches it for Easy or for the other 
 - **Not the answer:** a country whose name contains it is left out, such as Brazil for the
   Brazilian Highlands and Nigeria for the Niger.
 - **Where:** on the country itself, or in the sea beside an island, and never on the landmark,
-  on another name, under a button or over the edge. A country without room has to wait:
-- **Zooming in** names all the others one by one, the smallest last, but still not one that gives
-  the answer away.
+  on another name, under a button or over the edge. A country without room has to wait.
+- **Zooming in** or moving the map names every other country with room for its name in view,
+  but still not one that gives the answer away.
+
+## Names while zooming
+
+A name has one place on the whole map, chosen so that no two ever touch. Zoomed in, that
+place is often off screen, or still has no room. So whenever the map has moved, each country
+or landmark in view without its name gets a place in the part that is on screen, in smaller
+letters if it needs them (`VisibleNames`). A name stays put for as long as it fits, and never goes where a
+neighbour would seem to be the one that is named.
 
 ## Names that people disagree about
 
