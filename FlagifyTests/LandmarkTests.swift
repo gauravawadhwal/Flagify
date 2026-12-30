@@ -211,12 +211,12 @@ final class LandmarkTests: XCTestCase {
                 let name = "\(shape.landmark.name) in \(continent.rawValue)"
                 let secret = map.places.filter { CountryHints.givesAway($0, shape.landmark) }
                 XCTAssertEqual(near.count + others.count + secret.count, map.places.count, name)
-                XCTAssertTrue(others.allSatisfy { $0.minScale > rest * 1.2 }, "too much at once by \(name)")
+                XCTAssertTrue(others.allSatisfy { $0.label.minScale > rest * 1.05 }, "too much at once by \(name)")
                 let most = MapCamera(bounds).scale(in: view) * bounds.maxZoom
-                XCTAssertTrue(others.allSatisfy { $0.minScale <= most }, "a country is never named by \(name)")
+                XCTAssertTrue(others.allSatisfy { $0.label.minScale <= most }, "a country is never named by \(name)")
                 for step in [1.5, 4] as [CGFloat] {
                     let transform = CGAffineTransform(scaleX: rest * step, y: rest * step)
-                    let frames = (near.map(\.label) + others).filter { $0.minScale <= rest * step }
+                    let frames = (near + others).map(\.label).filter { $0.minScale <= rest * step }
                         .map { $0.frame(transform).insetBy(dx: 0.1, dy: 0.1) }
                     for (index, frame) in frames.enumerated() {
                         XCTAssertFalse(frames[..<index].contains { $0.intersects(frame) }, "names overlap by \(name)")

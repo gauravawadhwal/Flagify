@@ -50,7 +50,7 @@ extension MapLabel {
         /// The scale from which a name is clear of something that isn't a name.
         var scaleClear: ((MapLabel) -> CGFloat)?
 
-        fileprivate var late: CGFloat { minScale * 1.8 }
+        fileprivate var late: CGFloat { minScale * 1.5 }
     }
 
     /// Places every name on a map, keyed by country code. Larger countries go first.
@@ -197,12 +197,14 @@ struct MapLabelStyle {
     var lineHeight: CGFloat { uiFont.lineHeight }
 
     /// - Parameter isItalic: For the names of water, as on a printed map.
-    init(isItalic: Bool = false, weight: UIFont.Weight = .semibold) {
-        var font = UIFont.systemFont(ofSize: 10.5, weight: weight)
+    /// - Parameter isSmall: For the names of small countries, where the usual size has no room.
+    init(isItalic: Bool = false, weight: UIFont.Weight = .semibold, isSmall: Bool = false) {
+        let size: CGFloat = isSmall ? 9 : 10.5
+        var font = UIFont.systemFont(ofSize: size, weight: weight)
         if isItalic, let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
-            font = UIFont(descriptor: italic, size: 10.5)
+            font = UIFont(descriptor: italic, size: size)
         }
-        uiFont = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: font, maximumPointSize: 15)
+        uiFont = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: font, maximumPointSize: isSmall ? 13 : 15)
     }
 
     func measure(_ lines: [String]) -> CGSize {

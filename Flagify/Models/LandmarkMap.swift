@@ -21,6 +21,8 @@ struct LandmarkMap {
         let size: CGFloat
         /// The width of the widest place in it. Zero for a river.
         let room: CGFloat
+        /// Points all over it, or along a river: other places for its name when `spots` are out of view.
+        let inside: [CGPoint]
         /// Points spread over mountains and deserts, for the pattern that tells them apart.
         let texture: [CGPoint]
     }
@@ -151,10 +153,27 @@ private extension LandmarkMap.Shape {
         bounds = area.isEmpty ? course.boundingRect
             : course.isEmpty ? area.boundingRect : area.boundingRect.union(course.boundingRect)
         focus = CGRect(edges: file.focus)
+        inside = lines.isEmpty ? area.pointsInside(every: min(max(min(focus.width, focus.height) / 12, 60), 250)) : lines.flatMap { $0 }
         spots = file.spots.map { CGPoint(x: $0[0], y: $0[1]) }
         size = file.size
         room = file.room ?? 0
         texture = points(file.texture ?? [])
+    }
+}
+
+private extension Path {
+    func pointsInside(every step: CGFloat) -> [CGPoint] {
+        let bounds = boundingRect
+        guard !isEmpty, step > 0 else { return [] }
+        var points: [CGPoint] = []
+        forEachRow(every: step, from: bounds.minY + step / 2, count: Int(bounds.height / step) + 1) { row, crossings in
+            for index in stride(from: 0, to: crossings.count - 1, by: 2) {
+                for x in stride(from: (crossings[index] / step).rounded(.up) * step, through: crossings[index + 1], by: step) {
+                    points.append(CGPoint(x: x, y: bounds.minY + step * (CGFloat(row) + 0.5)))
+                }
+            }
+        }
+        return points
     }
 }
 

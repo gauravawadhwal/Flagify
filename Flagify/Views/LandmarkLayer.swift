@@ -214,7 +214,7 @@ extension LandmarkMap {
     func placeCountries(on map: ContinentMap, around landmarks: [MapLabel], wholeScale: CGFloat,
                         measure: ([String]) -> CGSize) -> [String: MapLabel] {
         MapLabel.place(on: map, wholeScale: wholeScale, among: .init(
-            frame: frame, minScale: wholeScale * 1.5, labels: landmarks
+            frame: frame, minScale: wholeScale * 1.1, labels: landmarks
         ), measure: measure)
     }
 }

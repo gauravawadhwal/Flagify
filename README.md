@@ -29,8 +29,8 @@ Built with **SwiftUI**, **MapKit**, and Apple's **Speech** framework.
   so "Chilly" still counts for Chile and "America" counts for the United States
 - 🎚️ Easy / Normal / Hard difficulty, shared across every mode (Hard leans toward
   obscure flags, and asks you to type the names on the map)
-- 📖 An atlas of every continent: more names appear as you zoom in, and you can hide them
-  to test yourself
+- 📖 An atlas of every continent: countries are named wherever there is room, on the part of
+  them you can see, and you can hide the names to test yourself
 - 🧭 Continent map game: green for right first time, yellow for right after a miss, and
   missed ones come back until the map is full. The map moves to each place by
   itself, and you can pinch, drag or double-tap to look around. The smallest places
