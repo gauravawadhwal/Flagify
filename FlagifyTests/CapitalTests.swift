@@ -161,8 +161,9 @@ final class CapitalTests: XCTestCase {
             let labels = CapitalLabels.place(on: map, wholeScale: whole, measure: style.measure)
             func count(_ zoom: CGFloat) -> Int { labels.names.values.filter { $0.minScale <= whole * zoom * 1.001 }.count }
             XCTAssertGreaterThanOrEqual(count(1), 5, map.continent.rawValue)
-            // Rome and Vatican City, or Kinshasa and Brazzaville, never come apart.
-            XCTAssertGreaterThanOrEqual(count(map.maxZoom), labels.names.count - 2, map.continent.rawValue)
+            // Only Ramallah is too close to Jerusalem to ever come apart from it.
+            let hidden = labels.names.filter { $0.value.minScale > whole * map.maxZoom }.keys.sorted()
+            XCTAssertEqual(hidden, map.continent == .asia ? ["ps"] : [], map.continent.rawValue)
         }
     }
 

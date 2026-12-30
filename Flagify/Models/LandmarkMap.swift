@@ -13,7 +13,7 @@ struct LandmarkMap {
         let lines: [[CGPoint]]
         let course: Path
         let bounds: CGRect
-        /// The part that is on the map proper, to zoom in on.
+        /// The part that is inside the map's frame, to zoom in on.
         let focus: CGRect
         /// Where its name can go, best first.
         let spots: [CGPoint]
@@ -26,12 +26,21 @@ struct LandmarkMap {
     }
 
     let continent: Continent
+    /// The part of the continent's map to show. It goes further than the countries need, so that
+    /// a landmark on the edge, such as the Urals, is clear of it.
+    let frame: CGRect
     /// Largest first, so that a small one is drawn on top of what surrounds it.
     let shapes: [Shape]
 
     var landmarks: [Landmark] { shapes.map(\.landmark) }
 
     subscript(landmark: Landmark) -> Shape? { shapes.first { $0.landmark == landmark } }
+
+    /// As close as the countries' own map gets.
+    func bounds(on map: ContinentMap) -> MapBounds {
+        let wider = max(frame.width / map.size.width, frame.height / map.size.height)
+        return MapBounds(frame: frame, maxZoom: map.maxZoom * wider, give: 0.25)
+    }
 }
 
 // MARK: - Finding a landmark
@@ -93,19 +102,24 @@ extension LandmarkMap {
     static let all: [Continent: LandmarkMap] = {
         guard let url = Bundle.main.url(forResource: "Landmarks", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode([String: [String: FileShape]].self, from: data)
+              let file = try? JSONDecoder().decode([String: FileMap].self, from: data)
         else { fatalError("Landmarks.json is missing from the app or can't be read") }
         var maps: [Continent: LandmarkMap] = [:]
         for continent in Continent.allCases {
-            let shapes = (file[continent.rawValue] ?? [:]).compactMap { id, entry in
-                Landmark.byID[id].map { Shape($0, entry) }
-            }
-            maps[continent] = LandmarkMap(continent: continent, shapes: shapes.sorted {
+            guard let entry = file[continent.rawValue] else { continue }
+            let shapes = entry.shapes.compactMap { id, shape in Landmark.byID[id].map { Shape($0, shape) } }
+            maps[continent] = LandmarkMap(continent: continent, frame: CGRect(edges: entry.frame), shapes: shapes.sorted {
                 ($0.size, $1.landmark.id) > ($1.size, $0.landmark.id)
             })
         }
         return maps
     }()
+
+    private struct FileMap: Decodable {
+        /// Left, top, right, bottom.
+        let frame: [Int]
+        let shapes: [String: FileShape]
+    }
 
     fileprivate struct FileShape: Decodable {
         let areas: [[Int]]?
@@ -136,11 +150,17 @@ private extension LandmarkMap.Shape {
         self.course = course
         bounds = area.isEmpty ? course.boundingRect
             : course.isEmpty ? area.boundingRect : area.boundingRect.union(course.boundingRect)
-        focus = CGRect(x: file.focus[0], y: file.focus[1],
-                       width: file.focus[2] - file.focus[0], height: file.focus[3] - file.focus[1])
+        focus = CGRect(edges: file.focus)
         spots = file.spots.map { CGPoint(x: $0[0], y: $0[1]) }
         size = file.size
         room = file.room ?? 0
         texture = points(file.texture ?? [])
+    }
+}
+
+private extension CGRect {
+    /// From left, top, right and bottom.
+    init(edges: [Int]) {
+        self.init(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
     }
 }

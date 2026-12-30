@@ -34,13 +34,37 @@ struct MapLabel: Equatable {
 // MARK: - Placing
 
 extension MapLabel {
+    /// What else is on a map that shows more than the countries.
+    struct Surroundings {
+        /// The part of the map that is shown, which no name leaves.
+        var frame: CGRect
+        /// The scale from which there are names at all. The smallest countries wait a little longer.
+        var minScale: CGFloat
+        /// How many times closer than that a name may wait for `scaleClear`. If it takes longer,
+        /// the name shows on top of whatever is there, but not before the smallest countries do.
+        var patience: CGFloat = 1
+        /// Names and marks that are there already.
+        var labels: [MapLabel] = []
+        /// Codes of the countries to leave out.
+        var skipped: Set<String> = []
+        /// The scale from which a name is clear of something that isn't a name.
+        var scaleClear: ((MapLabel) -> CGFloat)?
+
+        fileprivate var late: CGFloat { minScale * 1.8 }
+    }
+
     /// Places every name on a map, keyed by country code. Larger countries go first.
-    /// - Parameter wholeScale: The scale at which the whole continent is in view.
-    static func place(on map: ContinentMap, wholeScale: CGFloat,
+    /// - Parameters:
+    ///   - wholeScale: The scale at which the whole continent is in view.
+    ///   - surroundings: Set when the names come second to something else on the map. They then
+    ///     look for a free place all over their country.
+    static func place(on map: ContinentMap, wholeScale: CGFloat, among surroundings: Surroundings? = nil,
                       measure: ([String]) -> CGSize) -> [String: MapLabel] {
         guard wholeScale > 0 else { return [:] }
+        let frame = surroundings?.frame ?? map.bounds.frame
         let sorted = map.places.compactMap { country in
-            map.shapes[country.code].map { (country: country, shape: $0) }
+            surroundings?.skipped.contains(country.code) == true ? nil
+                : map.shapes[country.code].map { (country: country, shape: $0) }
         }.sorted { ($1.shape.size, $0.country.code) < ($0.shape.size, $1.country.code) }
 
         var placed: [String: MapLabel] = [:]
@@ -50,17 +74,28 @@ extension MapLabel {
             let otherDots = map.shapes.filter { $0.key != country.code }.map {
                 MapLabel(lines: [], anchor: $0.value.dot, offset: .zero, size: CGSize(width: 5, height: 5))
             }
-            var best: MapLabel?
-            for var label in spots(for: shape, isIsland: isIsland, lines: lines, size: measure(lines),
-                                   wholeScale: wholeScale) {
+            var best: MapLabel?, score = CGFloat.infinity
+            let nice = spots(for: shape, isIsland: isIsland, lines: lines, size: measure(lines), wholeScale: wholeScale)
+            let further = surroundings == nil ? [] : nice.first.map { shape.moreSpots(for: $0) } ?? []
+            for (index, var label) in (nice + further).enumerated() {
                 // Names of large countries may cover a dot. Smaller ones would look like its name.
                 if label.offset != .zero || shape.isSpeck {
                     for dot in otherDots { label.minScale = max(label.minScale, label.scaleClear(of: dot)) }
                 }
                 for other in placed.values { label.minScale = max(label.minScale, label.scaleClear(of: other)) }
-                label.minScale = max(label.minScale, label.scaleInside(map.size))
+                for other in surroundings?.labels ?? [] { label.minScale = max(label.minScale, label.scaleClear(of: other)) }
+                label.minScale = max(label.minScale, label.scaleInside(frame))
                 // The first spots are the nicest, so a later one has to be clearly better.
-                if best.map({ label.minScale < $0.minScale * 0.98 }) ?? true { best = label }
+                let limit = score * (index < nice.count ? 0.98 : 0.8)
+                guard label.minScale < limit else { continue }
+                var cost = label.minScale
+                if let surroundings {
+                    label.minScale = max(label.minScale, shape.isSpeck ? surroundings.late : surroundings.minScale)
+                    let clear = surroundings.scaleClear?(label) ?? 0, most = surroundings.minScale * surroundings.patience
+                    label.minScale = max(label.minScale, clear <= most ? clear : surroundings.late)
+                    cost = clear <= most ? label.minScale : label.minScale + most
+                }
+                if cost < limit { (best, score) = (label, cost) }
             }
             placed[country.code] = best
         }
@@ -72,8 +107,8 @@ extension MapLabel {
                               wholeScale: CGFloat) -> [MapLabel] {
         var spots: [MapLabel] = []
         if shape.size >= 60 {
-            // It may stick out a little, as names do on printed maps.
-            let fits = max(size.width / (1.35 * shape.size), size.height / (0.75 * shape.size))
+            // It may stick out on either side, as names do on printed maps.
+            let fits = max(size.width / (1.8 * shape.size), size.height / shape.size)
             spots.append(MapLabel(lines: lines, anchor: shape.dot, offset: .zero, size: size,
                                   minScale: max(fits, wholeScale)))
         }
@@ -98,30 +133,32 @@ extension MapLabel {
 
     /// The scale from which this and another label no longer overlap, or 0 if they never do.
     func scaleClear(of other: MapLabel) -> CGFloat {
-        var from: CGFloat = 0, to = CGFloat.infinity
-        let axes: [(CGFloat, CGFloat, CGFloat)] = [
-            (anchor.x - other.anchor.x, offset.width - other.offset.width, (size.width + other.size.width) / 2),
-            (anchor.y - other.anchor.y, offset.height - other.offset.height, (size.height + other.size.height) / 2)
-        ]
-        // On each axis they overlap while |apart * scale + shift| < reach.
-        for (apart, shift, reach) in axes {
-            if abs(apart) < 0.001 {
-                if abs(shift) >= reach { return 0 }
-                continue
-            }
-            let ends = [(-reach - shift) / apart, (reach - shift) / apart].sorted()
-            from = max(from, ends[0])
-            to = min(to, ends[1])
-        }
+        scaleClear(of: other.anchor, offset: other.offset, size: other.size)
+    }
+
+    /// The same for anything that keeps its size on screen, or for just a point.
+    func scaleClear(of point: CGPoint, offset otherOffset: CGSize = .zero, size otherSize: CGSize = .zero) -> CGFloat {
+        let x = Self.overlap(apart: anchor.x - point.x, shift: offset.width - otherOffset.width,
+                             reach: (size.width + otherSize.width) / 2)
+        let y = Self.overlap(apart: anchor.y - point.y, shift: offset.height - otherOffset.height,
+                             reach: (size.height + otherSize.height) / 2)
+        let from = max(x.from, y.from), to = min(x.to, y.to)
         return to > from ? to : 0
     }
 
+    /// On one axis they overlap while |apart * scale + shift| < reach.
+    private static func overlap(apart: CGFloat, shift: CGFloat, reach: CGFloat) -> (from: CGFloat, to: CGFloat) {
+        if abs(apart) < 0.001 { return abs(shift) >= reach ? (0, 0) : (0, .infinity) }
+        let one = (-reach - shift) / apart, other = (reach - shift) / apart
+        return (max(min(one, other), 0), max(one, other))
+    }
+
     /// The scale from which the name isn't cut off at the edge of the map.
-    func scaleInside(_ map: CGSize) -> CGFloat {
-        let left = (size.width / 2 - offset.width) / max(anchor.x, 1)
-        let right = (size.width / 2 + offset.width) / max(map.width - anchor.x, 1)
-        let top = (size.height / 2 - offset.height) / max(anchor.y, 1)
-        let bottom = (size.height / 2 + offset.height) / max(map.height - anchor.y, 1)
+    func scaleInside(_ map: CGRect) -> CGFloat {
+        let left = (size.width / 2 - offset.width) / max(anchor.x - map.minX, 1)
+        let right = (size.width / 2 + offset.width) / max(map.maxX - anchor.x, 1)
+        let top = (size.height / 2 - offset.height) / max(anchor.y - map.minY, 1)
+        let bottom = (size.height / 2 + offset.height) / max(map.maxY - anchor.y, 1)
         return max(left, right, top, bottom)
     }
 
@@ -137,6 +174,17 @@ extension MapLabel {
             [words[..<$0].joined(separator: " "), words[$0...].joined(separator: " ")]
         }
         return splits.min { max($0[0].count, $0[1].count) < max($1[0].count, $1[1].count) } ?? [name]
+    }
+}
+
+private extension ContinentMap.Shape {
+    /// Other places on the country, for when the middle is taken.
+    func moreSpots(for label: MapLabel) -> [MapLabel] {
+        guard label.offset == .zero else { return [] }
+        let shares: [CGFloat] = [0.15, 0.32, 0.5, 0.68, 0.85]
+        return shares.flatMap { y in shares.map { x in CGPoint(x: focus.minX + focus.width * x, y: focus.minY + focus.height * y) } }
+            .filter(contains)
+            .map { MapLabel(lines: label.lines, anchor: $0, offset: .zero, size: label.size, minScale: label.minScale) }
     }
 }
 

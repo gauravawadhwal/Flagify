@@ -35,6 +35,8 @@ OUTPUT = maps.ROOT / "Flagify/Resources/Landmarks.json"
 DETAIL = 8         # simplification, in map units
 UNDER_LAND = 60    # how far a sea runs under the land, which is drawn on top of it
 SPACING = 0.028    # between the little peaks of a mountain range, as a share of the view
+MARGIN = 550       # kept free around every landmark, in map units
+SEA_REACH = 1_200   # how far beyond the countries' map a sea may widen this one
 
 
 def marine(*names):
@@ -404,15 +406,29 @@ def texture(area, code, spacing):
     return points or [round(v) for v in middle(area)[0]]
 
 
+def widen(country_view, extents, reach):
+    """The part of the map that shows every landmark clear of the edge.
+
+    The countries' map ends where the last country does, which cuts through the Urals. A large sea
+    may still run on beyond the edge, and oceans always do: leave those out of `extents`.
+    """
+    left, top, right, bottom = country_view.bounds
+    # How far the map has to grow on each side.
+    grow = [0, 0, 0, 0]
+    for kind, (x0, y0, x1, y1) in extents:
+        for side, beyond in enumerate([left - x0, top - y0, x1 - right, y1 - bottom]):
+            # What sticks out costs the rest of the map room, so it gets less around it.
+            more = beyond + (MARGIN if beyond < 0 else MARGIN / 2)
+            grow[side] = max(grow[side], min(more, SEA_REACH) if kind == "marine" else more)
+    return box(round(left - grow[0]), round(top - grow[1]), round(right + grow[2]), round(bottom + grow[3])).intersection(reach)
+
+
 def build(name, data, land_rings):
     projection, edges, scale = frame(name)
     left, top, right, bottom = edges.bounds
     width, height = (right - left) * scale, (bottom - top) * scale
-    view = box(0, 0, width, height)
-    # As far beyond the frame as the outlines go, to fill any card.
-    reach_x = max(width, height * maps.CARD_SHAPES[1]) / 2
-    reach_y = max(height, width / maps.CARD_SHAPES[0]) / 2
-    reach = box(width / 2 - reach_x, height / 2 - reach_y, width / 2 + reach_x, height / 2 + reach_y)
+    country_view = box(0, 0, width, height)
+    reach = maps.drawn_part(country_view)
 
     def to_map(geometry):
         return shapely.make_valid(shapely.transform(geometry, lambda c: (c - [left, top]) * scale))
@@ -441,20 +457,23 @@ def build(name, data, land_rings):
                 del rest[n]
                 changed = True
 
+    lines = {c: to_map(project_lines(data.lines(c), projection)) for c in codes if SOURCES[c][0] == "river"}
+    view = widen(country_view, [(SOURCES[c][0], g.bounds) for c, g in {**raw, **lines}.items() if c not in OCEANS], reach)
+
     out = {}
     for code in codes:
         entry = {}
         kind = SOURCES[code][0]
         if kind == "river":
-            lines = to_map(project_lines(data.lines(code), projection)).simplify(DETAIL / 2)
-            entry["lines"] = lines_out(lines)
-            visible = lines.intersection(view)
+            course = lines[code].simplify(DETAIL / 2)
+            entry["lines"] = lines_out(course)
+            visible = course.intersection(view)
             if data.areas(code):
                 mouth = to_map(project_areas(data.areas(code), projection, cells)).buffer(4).simplify(DETAIL / 2)
                 entry["areas"] = maps.rings(maps.only_polygons(mouth), (0, 0), 1)
                 visible = visible.union(mouth.intersection(view))
-            entry["spots"] = line_spots(lines)
-            entry["size"] = round(lines.length)
+            entry["spots"] = line_spots(course)
+            entry["size"] = round(course.length)
         else:
             area = maps.only_polygons(raw[code])
             visible = maps.only_polygons(area.intersection(view))
@@ -476,7 +495,7 @@ def build(name, data, land_rings):
                 entry["texture"] = texture(area, code, SPACING * max(width, height * 0.8))
         entry["focus"] = [round(v) for v in visible.bounds]
         out[code] = entry
-    return out
+    return {"frame": [round(v) for v in view.bounds], "shapes": out}
 
 
 def main():
@@ -493,7 +512,7 @@ def main():
             jobs[name] = pool.submit(build, name, data, land)
     result = {name: job.result() for name, job in jobs.items()}
     for name, landmarks in result.items():
-        print(f"{name}: {len(landmarks)} landmarks")
+        print(f"{name}: {len(landmarks['shapes'])} landmarks in {landmarks['frame']}")
     OUTPUT.write_text(json.dumps(result, separators=(",", ":"), sort_keys=True) + "\n")
     print(f"{OUTPUT.relative_to(maps.ROOT)}: {OUTPUT.stat().st_size / 1000:.0f} KB")
 

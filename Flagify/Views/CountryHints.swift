@@ -2,9 +2,15 @@ import SwiftUI
 
 /// The names of a few countries around the lit-up landmark, to help find it in the game.
 ///
-/// Only the countries that it crosses or borders get one, so the rest of the map stays clean.
+/// Only the countries that it crosses or borders get one, so the rest of the map stays clean. The
+/// other names come in when zooming in further.
 enum CountryHints {
-    /// How many names there are at most.
+    struct Hint {
+        let country: Country
+        let label: MapLabel
+    }
+
+    /// How many names there are at most where the map stops.
     static let limit = 5
     /// With fewer names than this, the countries next door help out.
     static let enough = 3
@@ -86,7 +92,7 @@ enum CountryHints {
     ///   - camera: Where the map stops for this landmark.
     ///   - taken: Places in the view that are covered by buttons.
     static func place(around shape: LandmarkMap.Shape, on map: ContinentMap, camera: MapCamera, in view: CGSize,
-                      clearOf taken: [CGRect], measure: ([String]) -> CGSize) -> [MapLabel] {
+                      clearOf taken: [CGRect], measure: ([String]) -> CGSize) -> [Hint] {
         let scale = camera.scale(in: view)
         guard scale > 0 else { return [] }
         let found = candidates(around: shape, on: map)
@@ -110,7 +116,7 @@ enum CountryHints {
             }
         }
 
-        var labels: [MapLabel] = []
+        var hints: [Hint] = [], labels: [MapLabel] = []
         // The ring around a very small landmark keeps its size, like a name.
         let ring = MapLabel(lines: [], anchor: CGPoint(x: shape.focus.midX, y: shape.focus.midY), offset: .zero,
                             size: CGSize(width: 44, height: 44))
@@ -125,12 +131,13 @@ enum CountryHints {
             for lines in [MapLabel.wrapped(country.fullName), MapLabel.split(country.fullName)] {
                 let size = measure(lines)
                 var best: (label: MapLabel, score: CGFloat)?
-                for (index, point) in (points + (isIsland ? besides(outer.focus, size: size, scale: scale) : [])).enumerated() {
-                    var label = MapLabel(lines: lines, anchor: point, offset: .zero, size: size)
+                let spots = points.map { MapLabel(lines: lines, anchor: $0, offset: .zero, size: size) }
+                    + (isIsland ? besides(outer.focus, lines: lines, size: size) : [])
+                for (index, var label) in spots.enumerated() {
                     let frame = label.frame(transform)
                     guard edge.contains(frame), !taken.contains(where: { $0.intersects(frame) }) else { continue }
                     let away = index >= points.count ? 0.25
-                        : hypot(point.x - middle.x, point.y - middle.y) * scale / max(view.width, view.height)
+                        : hypot(label.anchor.x - middle.x, label.anchor.y - middle.y) * scale / max(view.width, view.height)
                     // Even a perfect fit wouldn't beat the best one so far.
                     if let best, 1 - away <= best.score { continue }
                     for other in obstacles + labels { label.minScale = max(label.minScale, label.scaleClear(of: other)) }
@@ -142,19 +149,45 @@ enum CountryHints {
                     if label.minScale <= scale { best = (label, fit - away) }
                 }
                 if let best {
+                    hints.append(Hint(country: country, label: best.label))
                     labels.append(best.label)
                     break
                 }
             }
         }
-        return labels
+        return hints
     }
 
-    /// The middles of names to the right and left of an island, and below and above it.
-    private static func besides(_ island: CGRect, size: CGSize, scale: CGFloat) -> [CGPoint] {
-        let x = (size.width / 2 + 5) / scale, y = (size.height / 2 + 4) / scale
-        return [CGPoint(x: island.maxX + x, y: island.midY), CGPoint(x: island.minX - x, y: island.midY),
-                CGPoint(x: island.midX, y: island.maxY + y), CGPoint(x: island.midX, y: island.minY - y)]
+    /// The names of all other countries, for zooming in on. None shows where the map stops for
+    /// this landmark, and none gives the answer away.
+    static func others(than hints: [Hint], around shape: LandmarkMap.Shape, on map: ContinentMap, camera: MapCamera,
+                       in view: CGSize, measure: ([String]) -> CGSize) -> [MapLabel] {
+        let scale = camera.scale(in: view), whole = MapCamera(camera.bounds).scale(in: view)
+        guard scale > 0 else { return [] }
+        let outline = shape.outline(every: 14 / scale), isSea = shape.landmark.kind.isSea
+        let given = map.places.filter { givesAway($0, shape.landmark) }.map(\.code)
+        return MapLabel.place(on: map, wholeScale: whole, among: .init(
+            frame: camera.bounds.frame, minScale: scale * 1.25, patience: 4,
+            labels: hints.map(\.label), skipped: Set(hints.map(\.country.code) + given),
+            scaleClear: { label in
+                // On top of mountains it would hide them however close the map gets.
+                !isSea && shape.contains(label.anchor) ? .infinity
+                    : label.scaleClear(of: outline, margin: isSea ? -2 : 5)
+            }
+        ), measure: measure).values.sorted { $0.minScale < $1.minScale }
+    }
+
+    /// Names to the right and left of an island, and below and above it. They stay right beside it
+    /// when zooming in.
+    private static func besides(_ island: CGRect, lines: [String], size: CGSize) -> [MapLabel] {
+        let x = size.width / 2 + 5, y = size.height / 2 + 4
+        let sides: [(CGPoint, CGSize)] = [
+            (CGPoint(x: island.maxX, y: island.midY), CGSize(width: x, height: 0)),
+            (CGPoint(x: island.minX, y: island.midY), CGSize(width: -x, height: 0)),
+            (CGPoint(x: island.midX, y: island.maxY), CGSize(width: 0, height: y)),
+            (CGPoint(x: island.midX, y: island.minY), CGSize(width: 0, height: -y))
+        ]
+        return sides.map { MapLabel(lines: lines, anchor: $0.0, offset: $0.1, size: size) }
     }
 
     /// How well a name sits on its country, from 0 to 1, or nil if it would cover the landmark.
@@ -177,9 +210,15 @@ enum CountryHints {
 extension MapLabel {
     /// The scale from which none of these points is under the name.
     func scaleClear(of points: [CGPoint], margin: CGFloat) -> CGFloat {
-        let reachX = size.width / 2 + margin, reachY = size.height / 2 + margin
+        let reach = CGSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
+        guard offset == .zero else {
+            let body = MapLabel(lines: [], anchor: anchor, offset: offset, size: reach)
+            return points.reduce(0) { max($0, body.scaleClear(of: $1)) }
+        }
+        // The same, only faster: there are thousands of points.
         return points.reduce(0) { scale, point in
-            max(scale, min(reachX / max(abs(point.x - anchor.x), 0.001), reachY / max(abs(point.y - anchor.y), 0.001)))
+            max(scale, min(reach.width / 2 / max(abs(point.x - anchor.x), 0.001),
+                           reach.height / 2 / max(abs(point.y - anchor.y), 0.001)))
         }
     }
 }

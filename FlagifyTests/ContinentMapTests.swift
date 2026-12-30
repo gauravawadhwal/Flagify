@@ -76,17 +76,17 @@ final class ContinentMapTests: XCTestCase {
 
     // MARK: - Camera
 
-    private let mapSize = CGSize(width: 10_000, height: 8_000)
+    private let bounds = MapBounds(frame: CGRect(x: 0, y: 0, width: 10_000, height: 8_000), maxZoom: 8)
     private let view = CGSize(width: 300, height: 400)
 
     func testCameraStartsWithTheWholeMapCentred() {
-        let transform = MapCamera(mapSize: mapSize, maxZoom: 8).transform(in: view)
+        let transform = MapCamera(bounds).transform(in: view)
         assertEqual(CGPoint(x: 5_000, y: 4_000).applying(transform), CGPoint(x: 150, y: 200))
         assertEqual(CGPoint(x: 0, y: 4_000).applying(transform), CGPoint(x: 0, y: 200))
     }
 
     func testZoomKeepsTheAnchorInPlace() {
-        let camera = MapCamera(mapSize: mapSize, maxZoom: 8)
+        let camera = MapCamera(bounds)
         let anchor = CGPoint(x: 120, y: 210)
         let mapPoint = anchor.applying(camera.transform(in: view).inverted())
         let zoomed = camera.zoomed(by: 4, around: anchor, in: view)
@@ -95,7 +95,7 @@ final class ContinentMapTests: XCTestCase {
     }
 
     func testZoomAndPanStayInBounds() {
-        let camera = MapCamera(mapSize: mapSize, maxZoom: 8)
+        let camera = MapCamera(bounds)
         let anchor = CGPoint(x: 150, y: 200)
         XCTAssertEqual(camera.zoomed(by: 0.2, around: anchor, in: view).zoom, 1)
         XCTAssertEqual(camera.zoomed(by: 100, around: anchor, in: view).zoom, 8)
@@ -105,6 +105,28 @@ final class ContinentMapTests: XCTestCase {
         let far = camera.zoomed(by: 2, around: anchor, in: view)
             .panned(by: CGSize(width: -9_999, height: 9_999), in: view)
         assertEqual(far.center, CGPoint(x: 7_500, y: 2_000))
+    }
+
+    func testAMapWithGiveBringsItsEdgeCloserToTheMiddle() {
+        var soft = bounds
+        soft.give = 0.3
+        let corner = CGPoint(x: 9_900, y: 100)
+        XCTAssertEqual(MapCamera(soft, zoom: 1, center: corner), MapCamera(soft), "still centred when it all fits")
+        assertEqual(MapCamera(bounds, zoom: 2, center: corner).center, CGPoint(x: 7_500, y: 2_000))
+        assertEqual(MapCamera(soft, zoom: 2, center: corner).center, CGPoint(x: 8_250, y: 1_400))
+        // The middle of the view never leaves the map, however close it gets.
+        let outside = MapCamera(soft, zoom: 8, center: CGPoint(x: 12_000, y: -3_000))
+        assertEqual(outside.center, CGPoint(x: 10_000, y: 0))
+    }
+
+    func testAWiderMapKeepsThePlaceAndItsSize() {
+        let wide = MapBounds(frame: CGRect(x: -1_000, y: -500, width: 12_500, height: 9_000), maxZoom: 10)
+        let before = MapCamera(bounds, zoom: 4, center: CGPoint(x: 3_000, y: 5_000))
+        let after = before.within(wide, in: view)
+        XCTAssertEqual(after.zoom, 5, accuracy: 0.001)
+        XCTAssertEqual(after.scale(in: view), before.scale(in: view), accuracy: 0.0001)
+        assertEqual(after.center, before.center)
+        XCTAssertEqual(after.within(wide, in: view), after)
     }
 
     // MARK: - Moving to a country
@@ -141,8 +163,8 @@ final class ContinentMapTests: XCTestCase {
     }
 
     func testFlightStartsAndEndsWhereItShould() {
-        let from = MapCamera(mapSize: mapSize, maxZoom: 8)
-        let to = MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: CGPoint(x: 3_000, y: 2_000))
+        let from = MapCamera(bounds)
+        let to = MapCamera(bounds, zoom: 4, center: CGPoint(x: 3_000, y: 2_000))
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let flight = MapFlight(from: from, to: to, start: start)
         XCTAssertEqual(flight.camera(at: start.addingTimeInterval(-1)), from, "it waits for its start")
@@ -158,8 +180,8 @@ final class ContinentMapTests: XCTestCase {
 
     func testLongFlightsPullBackAndShortOnesDoNot() {
         func lowestZoom(to center: CGPoint) -> CGFloat {
-            let from = MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: CGPoint(x: 2_000, y: 2_000))
-            let flight = MapFlight(from: from, to: MapCamera(mapSize: mapSize, maxZoom: 8, zoom: 4, center: center), start: .now)
+            let from = MapCamera(bounds, zoom: 4, center: CGPoint(x: 2_000, y: 2_000))
+            let flight = MapFlight(from: from, to: MapCamera(bounds, zoom: 4, center: center), start: .now)
             return stride(from: 0, through: 1, by: 0.05).map {
                 flight.camera(at: flight.start.addingTimeInterval(flight.duration * $0)).zoom
             }.min()!
