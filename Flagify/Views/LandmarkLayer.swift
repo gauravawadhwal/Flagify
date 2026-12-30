@@ -178,8 +178,8 @@ enum LandmarkColors {
 extension LandmarkMap {
     /// Places every name on the map, keyed by landmark id. Like the names of countries, they
     /// appear one by one while zooming in, the most famous first.
-    /// - Parameter wholeScale: The scale at which the whole continent is in view.
-    func placeLabels(on map: CGSize, wholeScale: CGFloat,
+    /// - Parameter wholeScale: The scale at which the whole map is in view.
+    func placeLabels(wholeScale: CGFloat,
                      measure: (_ lines: [String], _ isWater: Bool) -> CGSize) -> [String: MapLabel] {
         guard wholeScale > 0 else { return [:] }
         let sorted = shapes.filter(\.landmark.isFamous) + shapes.filter { !$0.landmark.isFamous }
@@ -200,13 +200,22 @@ extension LandmarkMap {
                         label.minScale = max(label.minScale, label.scaleClear(of: lake.body))
                     }
                 }
-                label.minScale = max(label.minScale, label.scaleInside(map))
+                label.minScale = max(label.minScale, label.scaleInside(frame))
                 // The first spots are the nicest, so a later one has to be clearly better.
                 if best.map({ label.minScale < $0.minScale * 0.98 }) ?? true { best = label }
             }
             placed[shape.landmark.id] = best
         }
         return placed
+    }
+
+    /// Places the names of the countries among those of the landmarks. There are none until the
+    /// map is zoomed in a little, so the landmarks come first.
+    func placeCountries(on map: ContinentMap, around landmarks: [MapLabel], wholeScale: CGFloat,
+                        measure: ([String]) -> CGSize) -> [String: MapLabel] {
+        MapLabel.place(on: map, wholeScale: wholeScale, among: .init(
+            frame: frame, minScale: wholeScale * 1.5, labels: landmarks
+        ), measure: measure)
     }
 }
 

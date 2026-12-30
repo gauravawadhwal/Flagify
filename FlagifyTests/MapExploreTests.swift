@@ -131,7 +131,34 @@ final class MapExploreTests: XCTestCase {
             if map.continent != .oceania {
                 XCTAssertGreaterThan(count(map.maxZoom), count(1), map.continent.rawValue)
             }
-            XCTAssertGreaterThanOrEqual(count(map.maxZoom), map.places.count - 3, map.continent.rawValue)
+        }
+    }
+
+    func testZoomingInBringsOutEveryName() {
+        // The regular text, and as large as names on the map get.
+        for larger in [1, 1.45] as [CGFloat] {
+            let measure = { (lines: [String]) -> CGSize in
+                let size = MapLabelStyle().measure(lines)
+                return CGSize(width: size.width * larger, height: size.height * larger)
+            }
+            for view in views {
+                for map in maps.values {
+                    let whole = MapCamera(map).scale(in: view)
+                    let hidden = MapLabel.place(on: map, wholeScale: whole, measure: measure)
+                        .filter { $0.value.minScale > whole * map.maxZoom }
+                    XCTAssertEqual(hidden.keys.sorted(), [], "\(map.continent.rawValue) at \(view)")
+                }
+            }
+        }
+    }
+
+    func testMostNamesComeOutEarly() {
+        let style = MapLabelStyle()
+        for map in maps.values where map.continent != .northAmerica {  // The Caribbean needs more.
+            let whole = MapCamera(map).scale(in: views[0])
+            let labels = MapLabel.place(on: map, wholeScale: whole, measure: style.measure)
+            let early = labels.values.filter { $0.minScale <= whole * 4 }.count
+            XCTAssertGreaterThanOrEqual(early * 10, labels.count * 9, map.continent.rawValue)
         }
     }
 
@@ -153,7 +180,7 @@ final class MapExploreTests: XCTestCase {
         let slovenia = europe.shapes["si"]!
         XCTAssertEqual(whole.moved(to: slovenia, on: europe, in: view),
                        MapCamera(framing: slovenia, on: europe, in: view))
-        let close = MapCamera(mapSize: europe.size, maxZoom: europe.maxZoom, zoom: 7, center: europe.shapes["hr"]!.dot)
+        let close = MapCamera(europe.bounds, zoom: 7, center: europe.shapes["hr"]!.dot)
         XCTAssertEqual(close.moved(to: slovenia, on: europe, in: view).zoom, 7)
         // Unless the country wouldn't fit.
         let france = europe.shapes["fr"]!

@@ -25,18 +25,32 @@ lists.
 - Natural Earth gives the Paraguay and the lower Paraná one number, and files part of the Snake
   as the Columbia. The script puts both right.
 
-## Country names in the game
+## The edge of the map
 
-While a landmark is lit up, a few countries around it can be named in small grey text. That is
-on by default in Easy, and the Countries button on the map switches it for Easy or for the
-other two levels. `CountryHints` in the app picks them:
+The countries' maps end where the last country does, which cuts through the Urals and the
+Caucasus. The landmarks have a frame of their own (`widen` in the script) that shows each of them
+whole and clear of the edge. Oceans don't count, and a sea widens it by `SEA_REACH` at most.
+Zoomed in, the map can also go a little over that frame (`give` in `LandmarkMap.bounds`), so that
+something near the edge comes closer to the middle. `BEYOND` in `build_map_shapes.py` keeps enough
+land around the maps for that.
+
+## Country names
+
+On the map to look around on, the landmarks have their names from the start. Those of the
+countries, small and grey, come in from 1.5 times that size, where there is room.
+
+In the game, a few countries around the lit-up landmark can be named. That is on by default in
+Easy, and the Countries button on the map switches it for Easy or for the other two levels.
+`CountryHints` in the app picks them:
 
 - **Which:** up to five that the landmark crosses or borders, the large and well-known ones
   first. If there is room for fewer than three, the closest of their neighbours fill in.
 - **Not the answer:** a country whose name contains it is left out, such as Brazil for the
   Brazilian Highlands and Nigeria for the Niger.
 - **Where:** on the country itself, or in the sea beside an island, and never on the landmark,
-  on another name, under a button or over the edge. A country without room gets no name.
+  on another name, under a button or over the edge. A country without room has to wait:
+- **Zooming in** names all the others one by one, the smallest last, but still not one that gives
+  the answer away.
 
 ## Names that people disagree about
 

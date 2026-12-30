@@ -94,7 +94,7 @@ struct CapitalLabels: Equatable {
                     label.minScale = max(label.minScale, label.scaleClear(of: star))
                 }
                 for other in labels.names.values { label.minScale = max(label.minScale, label.scaleClear(of: other)) }
-                label.minScale = max(label.minScale, label.scaleInside(map.size))
+                label.minScale = max(label.minScale, label.scaleInside(map.bounds.frame))
                 // The first sides read best, so a later one has to be clearly better.
                 if best.map({ label.minScale < $0.minScale * 0.98 }) ?? true { best = label }
             }

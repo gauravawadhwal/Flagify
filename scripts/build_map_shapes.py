@@ -40,6 +40,7 @@ SPECK_DETAIL = 8_000  # simplification of small islands, which people zoom in on
 GROUP_DENSITY = 0.011  # how sparse an island group may be before a close-up crops it
 # Land is kept beyond the frame, enough to fill any card from this narrow to this wide.
 CARD_SHAPES = (0.6, 2.6)  # width / height
+BEYOND = 0.28  # at least this much land above and below the frame, as a share of its width: landmarks need it
 
 # Projection centre (lat, lon) and the points the frame must contain (lat, lon).
 CONTINENTS = {
@@ -256,6 +257,16 @@ def inset(code, parts, named, others, map_scale):
     }
 
 
+def drawn_part(frame):
+    """The frame and what may show around it."""
+    x0, y0, x1, y1 = frame.bounds
+    width, height = x1 - x0, y1 - y0
+    reach_x = max(width, height * CARD_SHAPES[1]) / 2
+    reach_y = max(height + 2 * BEYOND * width, width / CARD_SHAPES[0]) / 2
+    middle = frame.centroid
+    return box(middle.x - reach_x, middle.y - reach_y, middle.x + reach_x, middle.y + reach_y)
+
+
 def build(name, countries, continents, other):
     (lat, lon), must_show = CONTINENTS[name]
     projection = Projection(lat, lon)
@@ -265,10 +276,7 @@ def build(name, countries, continents, other):
     frame = box(min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
     x0, y0, x1, y1 = frame.bounds
     width, height = x1 - x0, y1 - y0
-    reach_x = max(width, height * CARD_SHAPES[1]) / 2
-    reach_y = max(height, width / CARD_SHAPES[0]) / 2
-    middle = frame.centroid
-    reach = box(middle.x - reach_x, middle.y - reach_y, middle.x + reach_x, middle.y + reach_y)
+    reach = drawn_part(frame)
 
     named = {c: projection.polygons(parts) for c, parts in countries.items()}
     # What each country's marker and close-up cover.

@@ -49,7 +49,8 @@ final class LandmarkTests: XCTestCase {
 
     func testShapesAreOnTheMap() {
         for (continent, map) in LandmarkMap.all {
-            let frame = CGRect(origin: .zero, size: maps[continent]!.size).insetBy(dx: -1, dy: -1)
+            let frame = map.frame.insetBy(dx: -1, dy: -1)
+            XCTAssertTrue(map.frame.contains(maps[continent]!.bounds.frame), "every country is on it too")
             for shape in map.shapes {
                 let name = "\(shape.landmark.name) in \(continent.rawValue)"
                 XCTAssertTrue(frame.contains(shape.focus), name)
@@ -97,7 +98,7 @@ final class LandmarkTests: XCTestCase {
     func testEveryLandmarkCanBeTapped() {
         for (continent, map) in LandmarkMap.all {
             // Zoomed in a little, as after a tap on it.
-            let scale = MapCamera(maps[continent]!).scale(in: CGSize(width: 353, height: 450)) * 3
+            let scale = MapCamera(map.bounds(on: maps[continent]!)).scale(in: CGSize(width: 353, height: 450)) * 3
             for shape in map.shapes {
                 // Somewhere on it, that is: a river can cross the middle of a mountain range.
                 let points = shape.spots + shape.texture + shape.lines.flatMap { $0 }
@@ -125,20 +126,26 @@ final class LandmarkTests: XCTestCase {
     func testNamesNeverOverlap() {
         for (continent, map) in LandmarkMap.all {
             let continentMap = maps[continent]!
-            let whole = MapCamera(continentMap).scale(in: CGSize(width: 353, height: 450))
-            let labels = map.placeLabels(on: continentMap.size, wholeScale: whole) { lines, _ in
-                CGSize(width: 6 * (lines.map(\.count).max() ?? 0) + 4, height: 13 * lines.count)
-            }
+            let whole = MapCamera(map.bounds(on: continentMap)).scale(in: CGSize(width: 353, height: 450))
+            let labels = map.placeLabels(wholeScale: whole) { lines, _ in measure(lines) }
             XCTAssertEqual(labels.count, map.shapes.count)
+            let countries = map.placeCountries(on: continentMap, around: Array(labels.values), wholeScale: whole, measure: measure)
+            XCTAssertEqual(countries.count, continentMap.places.count)
+            let most = whole * map.bounds(on: continentMap).maxZoom
+            XCTAssertEqual(countries.filter { $0.value.minScale > most }.keys.sorted(), [], "never named in \(continent.rawValue)")
             for step in 0...20 {
                 let scale = whole * pow(continentMap.maxZoom, CGFloat(step) / 20)
                 let transform = CGAffineTransform(scaleX: scale, y: scale)
                 let shown = labels.filter { $0.value.minScale <= scale }
                     .map { (id: $0.key, frame: $0.value.frame(transform).insetBy(dx: 0.1, dy: 0.1)) }
+                let shownCountries = countries.filter { $0.value.minScale <= scale }
+                    .map { (id: $0.key, frame: $0.value.frame(transform).insetBy(dx: 0.1, dy: 0.1)) }
+                if step == 0 { XCTAssertTrue(shownCountries.isEmpty, "the landmarks come first") }
                 if step == 0 { XCTAssertGreaterThanOrEqual(shown.count, 7, continent.rawValue) }
                 if step == 20 { XCTAssertGreaterThanOrEqual(shown.count, labels.count - 1, continent.rawValue) }
-                for (index, label) in shown.enumerated() {
-                    for other in shown[..<index] {
+                let all = shown + shownCountries
+                for (index, label) in all.enumerated() {
+                    for other in all[..<index] {
                         XCTAssertFalse(label.frame.intersects(other.frame), "\(label.id) is on \(other.id)")
                     }
                 }
@@ -158,12 +165,15 @@ final class LandmarkTests: XCTestCase {
             for (continent, landmarks) in LandmarkMap.all {
                 let map = maps[continent]!
                 for shape in landmarks.shapes {
-                    let camera = MapCamera(framing: shape.focus, on: map, in: view)
+                    let camera = MapCamera(framing: shape.focus, within: landmarks.bounds(on: map), in: view)
                     let labels = CountryHints.place(around: shape, on: map, camera: camera, in: view, clearOf: buttons,
-                                                    measure: measure)
+                                                    measure: measure).map(\.label)
                     let name = "\(shape.landmark.name) in \(continent.rawValue)"
                     XCTAssertLessThanOrEqual(labels.count, CountryHints.limit, name)
-                    if view.height > 300 { XCTAssertFalse(labels.isEmpty, "\(name) has no country near it") }
+                    // Around the Great Australian Bight there is only Australia, which would give it away.
+                    if view.height > 300, shape.landmark.id != "great-australian-bight" {
+                        XCTAssertFalse(labels.isEmpty, "\(name) has no country near it")
+                    }
 
                     // Here, and after zooming in.
                     for zoom in [1, 2.5] as [CGFloat] {
@@ -182,6 +192,34 @@ final class LandmarkTests: XCTestCase {
                         let frame = label.frame(camera.transform(in: view))
                         XCTAssertTrue(edge.contains(frame), "\(label.lines) is cut off by \(name)")
                         XCTAssertFalse(buttons.contains { $0.intersects(frame) }, "\(label.lines) is under a button by \(name)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Zooming in on the map has to bring out every country, or its name stays a riddle.
+    func testZoomingInNamesTheOtherCountries() {
+        let view = CGSize(width: 335, height: 270)  // The smallest iPhone, which needs the most zoom.
+        for (continent, landmarks) in LandmarkMap.all {
+            let map = maps[continent]!, bounds = landmarks.bounds(on: map)
+            for shape in landmarks.shapes {
+                let camera = MapCamera(framing: shape.focus, within: bounds, in: view), rest = camera.scale(in: view)
+                let near = CountryHints.place(around: shape, on: map, camera: camera, in: view,
+                                              clearOf: CountryHints.buttons(in: view), measure: measure)
+                let others = CountryHints.others(than: near, around: shape, on: map, camera: camera, in: view, measure: measure)
+                let name = "\(shape.landmark.name) in \(continent.rawValue)"
+                let secret = map.places.filter { CountryHints.givesAway($0, shape.landmark) }
+                XCTAssertEqual(near.count + others.count + secret.count, map.places.count, name)
+                XCTAssertTrue(others.allSatisfy { $0.minScale > rest * 1.2 }, "too much at once by \(name)")
+                let most = MapCamera(bounds).scale(in: view) * bounds.maxZoom
+                XCTAssertTrue(others.allSatisfy { $0.minScale <= most }, "a country is never named by \(name)")
+                for step in [1.5, 4] as [CGFloat] {
+                    let transform = CGAffineTransform(scaleX: rest * step, y: rest * step)
+                    let frames = (near.map(\.label) + others).filter { $0.minScale <= rest * step }
+                        .map { $0.frame(transform).insetBy(dx: 0.1, dy: 0.1) }
+                    for (index, frame) in frames.enumerated() {
+                        XCTAssertFalse(frames[..<index].contains { $0.intersects(frame) }, "names overlap by \(name)")
                     }
                 }
             }
@@ -216,20 +254,55 @@ final class LandmarkTests: XCTestCase {
 
     // MARK: - Moving
 
+    /// The countries' own map ends in the middle of the Urals.
+    func testLandmarksAreClearOfTheEdge() {
+        for view in [CGSize(width: 362, height: 452), CGSize(width: 335, height: 270), CGSize(width: 780, height: 800)] {
+            for (continent, map) in LandmarkMap.all {
+                for shape in map.shapes where !shape.landmark.kind.isSea {
+                    let camera = MapCamera(framing: shape.focus, within: map.bounds(on: maps[continent]!), in: view)
+                    // All of it, not only the part on the map.
+                    let frame = shape.bounds.applying(camera.transform(in: view))
+                    // The Andes are as long as the map is high.
+                    let room: CGFloat = shape.landmark.id == "andes" ? 8 : 24
+                    let isClear = CGRect(origin: .zero, size: view).insetBy(dx: room, dy: room).contains(frame)
+                    XCTAssertTrue(isClear, "\(shape.landmark.name) in \(continent.rawValue) at \(view)")
+                }
+            }
+        }
+    }
+
+    /// The outlines stop somewhere beyond the edge, and there it would look like open sea.
+    func testTheMapNeverShowsWhereTheOutlinesStop() {
+        for (continent, map) in LandmarkMap.all {
+            let bounds = map.bounds(on: maps[continent]!), size = maps[continent]!.size
+            // As in scripts/build_map_shapes.py.
+            let height = max(size.height + 0.56 * size.width, size.width / 0.6)
+            let drawn = (size.height / 2 - height / 2 - 1)...(size.height / 2 + height / 2 + 1)
+            for view in [CGSize(width: 362, height: 452), CGSize(width: 335, height: 270), CGSize(width: 780, height: 800)] {
+                for zoom in [1, 1.5, 2, 3, 5, 8, 16] as [CGFloat] {
+                    for y in [-99_999, 99_999] as [CGFloat] {
+                        let visible = MapCamera(bounds, zoom: zoom, center: CGPoint(x: 0, y: y)).visibleRect(in: view)
+                        XCTAssertTrue(drawn.contains(visible.minY) && drawn.contains(visible.maxY), "\(continent.rawValue) at \(zoom)")
+                    }
+                }
+            }
+        }
+    }
+
     func testTheMapMovesInOnSmallLandmarks() {
-        let view = CGSize(width: 353, height: 450), europe = maps[.europe]!
+        let view = CGSize(width: 353, height: 450), bounds = LandmarkMap.all[.europe]!.bounds(on: maps[.europe]!)
         let alps = LandmarkMap.all[.europe]![landmark("alps")]!.focus
-        let close = MapCamera(framing: alps, on: europe, in: view)
+        let close = MapCamera(framing: alps, within: bounds, in: view)
         XCTAssertGreaterThan(close.zoom, 1.5)
         let visible = close.visibleRect(in: view)
         XCTAssertTrue(visible.minX < alps.minX && visible.maxX > alps.maxX && visible.minY < alps.minY && visible.maxY > alps.maxY)
         let atlantic = LandmarkMap.all[.europe]![landmark("atlantic-ocean")]!.focus
-        XCTAssertEqual(MapCamera(framing: atlantic, on: europe, in: view), MapCamera(europe))
+        XCTAssertEqual(MapCamera(framing: atlantic, within: bounds, in: view), MapCamera(bounds))
         // A closer zoom stays, as long as the landmark fits.
         let thames = LandmarkMap.all[.europe]![landmark("thames")]!.focus
-        let closest = MapCamera(mapSize: europe.size, maxZoom: europe.maxZoom, zoom: 7, center: .zero)
-        let framed = MapCamera(framing: thames, on: europe, in: view)
-        XCTAssertEqual(closest.moved(to: thames, from: framed, on: europe, in: view).zoom, 7)
+        let closest = MapCamera(bounds, zoom: 7, center: .zero)
+        let framed = MapCamera(framing: thames, within: bounds, in: view)
+        XCTAssertEqual(closest.moved(to: thames, from: framed, in: view).zoom, 7)
     }
 
     // MARK: - Choices

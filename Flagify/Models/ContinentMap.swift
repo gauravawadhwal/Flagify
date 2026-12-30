@@ -52,9 +52,19 @@ struct ContinentMap {
     var countryCount: Int { places.count - territoryCount }
     var territoryCount: Int { places.filter(\.isTerritory).count }
 
-    /// How far a pinch can go. The islands of the Caribbean are so small and close together
-    /// that telling them apart takes far more than it does elsewhere.
-    var maxZoom: CGFloat { continent == .northAmerica ? 40 : 8 }
+    /// How far a pinch can go: until there is room for every name, also on the smallest iPhone.
+    /// The islands of the Caribbean are so small and close together that they need by far the
+    /// most, then come the capitals that face each other across the Congo and Vatican City.
+    var maxZoom: CGFloat {
+        switch continent {
+        case .northAmerica: 80
+        case .europe: 64
+        case .africa: 50
+        case .asia, .oceania, .southAmerica: 16
+        }
+    }
+
+    var bounds: MapBounds { MapBounds(frame: CGRect(origin: .zero, size: size), maxZoom: maxZoom) }
 
     /// One piece of land, with its bounds so that drawing can skip it when it's out of view.
     struct Land {
